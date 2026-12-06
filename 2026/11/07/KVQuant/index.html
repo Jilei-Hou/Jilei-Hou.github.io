@@ -1,0 +1,1152 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="Jilei Hou">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="这篇文档写给谁：做 LLM 推理优化的算法与系统工程师。读完你能回答三个问题——长上下文下显存到底卡在哪、KVQuant 的四项技术分别解决什么问题、它的收益和边界在哪里。原文：KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization（arXiv:2401.18079v6，NeurIPS">
+<meta property="og:type" content="article">
+<meta property="og:title" content="KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文">
+<meta property="og:url" content="https://jilei-hou.github.io/2026/11/07/KVQuant/index.html">
+<meta property="og:site_name" content="455のblog">
+<meta property="og:description" content="这篇文档写给谁：做 LLM 推理优化的算法与系统工程师。读完你能回答三个问题——长上下文下显存到底卡在哪、KVQuant 的四项技术分别解决什么问题、它的收益和边界在哪里。原文：KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization（arXiv:2401.18079v6，NeurIPS">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://jilei-hou.github.io/img/KVQuant/dist.png">
+<meta property="og:image" content="https://jilei-hou.github.io/img/KVQuant/pipeline.jpg">
+<meta property="article:published_time" content="2026-11-07T11:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-22T10:23:45.970Z">
+<meta property="article:author" content="Jilei Hou">
+<meta property="article:tag" content="量化论文">
+<meta property="article:tag" content="KV Cache">
+<meta property="article:tag" content="3bit">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://jilei-hou.github.io/img/KVQuant/dist.png">
+  
+  
+  
+  <title>KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文 - 455のblog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/KaTeX/0.16.2/katex.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jilei-hou.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 6.2.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>455のblog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-07 19:00" pubdate>
+          2026年11月7日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          9.2k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          77 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>这篇文档写给谁</strong>：做 LLM 推理优化的算法与系统工程师。读完你能回答三个问题——长上下文下显存到底卡在哪、KVQuant 的四项技术分别解决什么问题、它的收益和边界在哪里。<br><strong>原文</strong>：KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization（arXiv:2401.18079v6，NeurIPS 2024）。作者 Coleman Hooper、Sehoon Kim、Hiva Mohammadzadeh、Michael W. Mahoney、Yakun Sophia Shao、Kurt Keutzer、Amir Gholami，来自 UC Berkeley &#x2F; ICSI &#x2F; LBNL。</p>
+</blockquote>
+<p><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2401.18079">arXiv:2401.18079 — KVQuant</a></p>
+<h1 id="问题：长上下文下，瓶颈从权重挪到了-KV-cache"><a href="#问题：长上下文下，瓶颈从权重挪到了-KV-cache" class="headerlink" title="问题：长上下文下，瓶颈从权重挪到了 KV cache"></a>问题：长上下文下，瓶颈从权重挪到了 KV cache</h1><p>短序列推理的优化重心一直是权重——模型越小，显存占用和带宽需求越低。但上下文一长，这个判断就失效了。KV cache 的大小随 batch 和序列长度<strong>线性增长</strong>：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>KV cache size</mtext><mo>=</mo><mn>2</mn><mo>⋅</mo><mi>n</mi><mo>⋅</mo><mi>h</mi><mo>⋅</mo><mi>d</mi><mo>⋅</mo><mi>e</mi><mo>⋅</mo><mi>b</mi><mo>⋅</mo><mi>l</mi></mrow><annotation encoding="application/x-tex">\text{KV cache size} = 2 \cdot n \cdot h \cdot d \cdot e \cdot b \cdot l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">KV cache size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.4445em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.4445em;"></span><span class="mord mathnormal">e</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span></span></span></span></span></p>
+<p>其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 为层数、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> 为注意力头数、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> 为头维度、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi></mrow><annotation encoding="application/x-tex">e</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">e</span></span></span></span> 为每元素字节数、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi></mrow><annotation encoding="application/x-tex">b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span> 为 batch size、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi></mrow><annotation encoding="application/x-tex">l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span></span></span></span> 为序列长度。代入 LLaMA-7B，fp16 下的 KV cache 很快就把权重甩在身后：</p>
+<table>
+<thead>
+<tr>
+<th>LLaMA-7B，fp16 KV cache</th>
+<th>128K</th>
+<th>1M</th>
+<th>10M</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>激活显存占用</td>
+<td>64.0 GB</td>
+<td>512.0 GB</td>
+<td>4882.8 GB</td>
+</tr>
+</tbody></table>
+<p>128K 上下文下的 64 GB，已经超过单张 A100-80GB 扣掉权重后的余量。更麻烦的是带宽：batch 推理中每条序列依赖各自的历史上下文，加载 KV cache 时<strong>没有 batch 级并行可利用</strong>，所以这一步永远是 memory-bandwidth bound。这反过来是个好消息——既然瓶颈在搬数据而不在算，那么为了压得更狠而引入更复杂的反量化逻辑，是笔划得来的交易。</p>
+<h1 id="为什么已有量化方法压不下去"><a href="#为什么已有量化方法压不下去" class="headerlink" title="为什么已有量化方法压不下去"></a>为什么已有量化方法压不下去</h1><p>把权重量化那套直接搬到 KV cache 上会失败，原因在于激活的离群值结构完全不同。论文对 LLaMA-7B 的激活分布做了拆解，得到三个关键观察：</p>
+<ol>
+<li><strong>Key 在 pre-RoPE 阶段，离群值集中在固定的几个通道上</strong>，这些通道的平均幅度明显高于其他通道。</li>
+<li><strong>施加 RoPE 之后，这个结构被打散了</strong>。RoPE 对成对通道做位置相关的旋转，不同位置的 token 混合比例不同，离群通道的幅度不再一致。</li>
+<li><strong>Value 没有固定的离群模式</strong>，通道和 token 两个维度上都可能冒出离群值。</li>
+</ol>
+<p>已有方案普遍采用 per-token 量化（同一 token 内的元素共享 scale 和 zero-point）。但 Key 的离群值是沿通道分布的，per-token 相当于把幅度差异巨大的通道强行塞进同一个量化范围，低比特下精度直接崩掉。实测 int3 下 LLaMA-7B 的 Wikitext-2 PPL 从 5.68 涨到 10.87，int2 更是飙到 11779。Atom 和 FlexGen 靠细粒度分组（group size 64 &#x2F; 128）把 4-bit 勉强救回来，但 3-bit 仍有明显损失。</p>
+<blockquote>
+<p>核心判断：<strong>Key 和 Value 的离群结构不同，就不该用同一种量化粒度</strong>。KVQuant 的四项技术，本质上都是围绕这个判断展开的工程化。</p>
+</blockquote>
+<h1 id="方法：两条不对称的量化链路"><a href="#方法：两条不对称的量化链路" class="headerlink" title="方法：两条不对称的量化链路"></a>方法：两条不对称的量化链路</h1><p><img src="/../img/KVQuant/dist.png" srcset="/img/loading.gif" lazyload alt="LLaMA-7B 在 Wikitext-2 上一个序列长度为 2K 的样本上的激活值分布示例，包括 RoPE 前的 Key、RoPE 后的 Key 以及 Value。我们观察到以下几种模式：(i) RoPE 前的 Key 在不同 token 间的特定通道中表现出明显的离群值；(ii) 应用 RoPE 之后，分布变得不那么结构化，离群值通道的幅度不再那么一致（这是意料之中的，因为 RoPE 会对成对的通道施加旋转变换）；(iii) Value 则没有固定的离群值模式，其离群值散布在通道和 token 两个维度上。"></p>
+<p>KVQuant 最终形成的是 Key 与 Value 分道走的两条链路，并且把「哪些统计量离线定、哪些必须在线算」划得很清楚。先看整体：</p>
+<p><img src="/../img/KVQuant/pipeline.jpg" srcset="/img/loading.gif" lazyload alt="KVQuant 的两条不对称量化链路：Key 走 per-channel + pre-RoPE + 离线校准，Value 走 per-token + 在线阈值"></p>
+<h2 id="Per-Channel-Key-Quantization：换一个量化维度"><a href="#Per-Channel-Key-Quantization：换一个量化维度" class="headerlink" title="Per-Channel Key Quantization：换一个量化维度"></a>Per-Channel Key Quantization：换一个量化维度</h2><p>既然 Key 的大幅值集中在固定通道，就让 scale 和 zero-point <strong>沿通道维度共享</strong>。同一通道内的值天然幅度相近，分到一组后，离群通道不再污染其他通道的量化范围。</p>
+<p>论文的消融显示，per-channel 对 Key 收益显著，对 Value 则没有好处——所以最终配置是 <strong>Key 走 per-channel，Value 留在 per-token</strong>。这一项单独带来 3-bit LLaMA-7B 在 Wikitext-2 上 <strong>3.82</strong> 的 PPL 改善，是四项技术里贡献最大的。</p>
+<p>代价是量化维度和矩阵-向量乘的 reduction 维度不再对齐，理论上会引入额外开销；论文用定制 kernel 把这部分开销吸收掉了。另一个麻烦是新 token 不断追加时，per-channel 的 scale 原则上需要跟着更新，这个问题留给离线校准解决（见下文）。</p>
+<h2 id="Pre-RoPE-Key-Quantization：绕开旋转位置编码"><a href="#Pre-RoPE-Key-Quantization：绕开旋转位置编码" class="headerlink" title="Pre-RoPE Key Quantization：绕开旋转位置编码"></a>Pre-RoPE Key Quantization：绕开旋转位置编码</h2><p>给定位置 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 上的 Query 与 Key，RoPE 施加的是位置相关的旋转 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>K</mi><mo>~</mo></mover><mi>n</mi></msub><mo>=</mo><msubsup><mi>R</mi><mrow><mi>θ</mi><mo separator="true">,</mo><mi>n</mi></mrow><mi>d</mi></msubsup><mo>⋅</mo><msub><mi>K</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">\tilde{K}_n = R^d_{\theta,n} \cdot K_n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0702em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span><span style="top:-3.6023em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">~</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.2683em;vertical-align:-0.4192em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-2.4169em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">θ</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">n</span></span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">d</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4192em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。它把成对通道按位置索引的倍数角度旋转，结果是不同位置的 token 上，通道之间的混合比例各不相同——这正是上一节那个「固定离群通道」结构被破坏的原因。</p>
+<p>既然如此，就在施加 RoPE <strong>之前</strong>量化，缓存 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">K_n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 而非 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>K</mi><mo>~</mo></mover><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">\tilde{K}_n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0702em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span><span style="top:-3.6023em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">~</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，推理时在 kernel 里反量化后再把位置编码补上。作者为此写了 fused kernel，把 RoPE 融进反量化之后的路径。这一项带来 <strong>0.82</strong> 的 PPL 改善。</p>
+<h2 id="nuqX：按敏感度而非幅度放置量化点位"><a href="#nuqX：按敏感度而非幅度放置量化点位" class="headerlink" title="nuqX：按敏感度而非幅度放置量化点位"></a>nuqX：按敏感度而非幅度放置量化点位</h2><p>Key &#x2F; Value 的分布本身是非均匀的，均匀量化在低比特下点位分配很浪费。而前面提到 KV cache 加载恒为带宽受限，<strong>反量化多出来的那点计算不会变成额外延迟</strong>——非均匀量化在这里几乎是免费的。</p>
+<p>做法是用对角 Fisher 信息矩阵做敏感度加权，最小化下面的目标，用 k-means 求解量化点位：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>Q</mi><mo stretchy="false">(</mo><mi>A</mi><msup><mo stretchy="false">)</mo><mo lspace="0em" rspace="0em">∗</mo></msup><mo>≃</mo><mi>arg</mi><mo>⁡</mo><munder><mrow><mi>min</mi><mo>⁡</mo></mrow><mi>Q</mi></munder><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><msub><mi mathvariant="script">F</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><msub><mi>A</mi><mi>i</mi></msub><mo>−</mo><mi>Q</mi><mo stretchy="false">(</mo><msub><mi>A</mi><mi>i</mi></msub><mo stretchy="false">)</mo><msup><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">Q(A)^{*} \simeq \arg\min_{Q} \sum_{i=1}^{N} \mathcal{F}_{ii}\big(A_i - Q(A_i)\big)^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7387em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">∗</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≃</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:3.106em;vertical-align:-1.2777em;"></span><span class="mop">ar<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6679em;"><span style="top:-2.3557em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">Q</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">min</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8283em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathcal" style="margin-right:0.0993em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0993em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">ii</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.404em;vertical-align:-0.35em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord"><span class="mord"><span class="delimsizing size1">)</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.054em;"><span style="top:-3.3029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span></p>
+<p>关键的工程取舍在于：敏感度加权 k-means 没法在推理时在线跑。所以 KVQuant <strong>离线</strong>在校准集上为每层各自导出一个 per-tensor 的非均匀数据类型（即 nuqX），推理时再按通道或按 token 做 rescale。为了和 per-vector 量化兼容，导出共享数据类型之前，每个通道先各自归一化到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[-1, 1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span>。相比 3-bit 均匀量化，这一项带来 <strong>0.29</strong> 的 PPL 改善。离线成本很低：LLaMA-65B 算 Fisher 信息只需几分钟，k-means 每层几分钟且可并行。</p>
+<h2 id="Per-Vector-Dense-and-Sparse-Quantization：按向量各自定离群阈值"><a href="#Per-Vector-Dense-and-Sparse-Quantization：按向量各自定离群阈值" class="headerlink" title="Per-Vector Dense-and-Sparse Quantization：按向量各自定离群阈值"></a>Per-Vector Dense-and-Sparse Quantization：按向量各自定离群阈值</h2><p>绝大多数元素只占动态范围的一小部分，把少量数值离群点单独拎出来存 fp16，剩下的就能用更高的有效精度表示。但不同通道、不同 token 的平均幅度本就不同，<strong>在 A 通道算离群的值，放到幅度更大的 B 通道可能很普通</strong>——用一个全层统一的阈值去切，切不准。</p>
+<p>所以阈值也要做到 per-vector：per-channel 量化的走每通道一个阈值，per-token 量化的走每 token 一个阈值。只抽出 <strong>1%</strong> 的离群值，就再换来 <strong>0.19</strong> 的 PPL 改善，此时 3-bit 的结果已经落在 fp16 基线的 0.07 PPL 之内。离群值以 CSR 或 CSC 格式存储，具体选哪种取决于哪个更贴合新 token 的追加方向。</p>
+<h2 id="两项配套决策"><a href="#两项配套决策" class="headerlink" title="两项配套决策"></a>两项配套决策</h2><p><strong>Attention Sink-Aware Quantization。</strong> 已有工作发现 LLM 在前几层之后会把大量注意力分数分配给第一个 token，即便它在语义上无关紧要——模型把它当作「sink」在用。KVQuant 由此发现模型对首 token 的量化误差格外敏感，于是<strong>只把第一个 token 保留 fp16</strong>。这一项在 2-bit 下收益最明显；识别方式、校准上的注意事项与收益分布，见下一章「Attention Sink：首 token 如何被识别和保留」。</p>
+<p><strong>离线校准 vs 在线计算的分界。</strong> 这是整套方法能跑起来的关键，两边的约束刚好相反：</p>
+<ul>
+<li><strong>Key 必须离线</strong>：per-channel 的 scale 每来一个新 token 就可能要更新，在线维护代价过高。论文验证了离线校准对 per-channel 足够准，从而彻底免掉在线更新，也顺带解决了无需分组的问题。</li>
+<li><strong>Value 必须在线</strong>：Value 存在离群 token，离线标定 per-token scale 标不准。作者把离群阈值的计算 offload 到 CPU 在线完成，配合定制量化函数实现，做到不牺牲性能。</li>
+</ul>
+<p>四项技术的逐项增益可以从 int3 per-token 基线一路加起来验证：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10.87</mn><mo>−</mo><mn>3.82</mn><mo>−</mo><mn>0.82</mn><mo>−</mo><mn>0.29</mn><mo>−</mo><mn>0.19</mn><mo>=</mo><mn>5.75</mn></mrow><annotation encoding="application/x-tex">10.87 - 3.82 - 0.82 - 0.29 - 0.19 = 5.75</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">10.87</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3.82</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.82</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.29</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">0.19</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">5.75</span></span></span></span>，正是最终 KVQuant-3bit-1% 的结果，距 fp16 基线 5.68 仅 0.07。</p>
+<table>
+<thead>
+<tr>
+<th>技术</th>
+<th>解决的问题</th>
+<th>PPL 增益</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Per-Channel Key</td>
+<td>Key 离群值沿固定通道分布，per-token 共享 scale 会让离群通道污染全局范围</td>
+<td>−3.82</td>
+</tr>
+<tr>
+<td>Pre-RoPE Key</td>
+<td>RoPE 旋转成对通道，打散了通道幅度的一致性</td>
+<td>−0.82</td>
+</tr>
+<tr>
+<td>nuqX 非均匀数据类型</td>
+<td>均匀量化点位分配低效，且未考虑敏感度差异</td>
+<td>−0.29</td>
+</tr>
+<tr>
+<td>Per-Vector Dense-and-Sparse</td>
+<td>全层统一的离群阈值无法适配各通道 &#x2F; token 不同的幅度基准</td>
+<td>−0.19</td>
+</tr>
+</tbody></table>
+<p>注：增益为 3-bit LLaMA-7B 在 Wikitext-2 上的逐项消融结果，起点为 int3 per-token 基线 10.87。</p>
+<h1 id="工程实现：哪些部分离不开-kernel"><a href="#工程实现：哪些部分离不开-kernel" class="headerlink" title="工程实现：哪些部分离不开 kernel"></a>工程实现：哪些部分离不开 kernel</h1><p>这套方法的精度结论和它的工程实现是解耦的——所有 PPL、passkey、LongBench、RULER 的数字，用 quantize-dequantize 的数值模拟就能复现，纯 PyTorch 不需要任何 kernel。<strong>kernel 的作用是把精度兑换成真实的显存节省和延迟收益</strong>。评估这篇论文时这两件事要分开看。</p>
+<table>
+<thead>
+<tr>
+<th>技术</th>
+<th>kernel 依赖</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Per-Channel Key</td>
+<td>中</td>
+<td>量化维度与 reduction 维度错位，overhead 要靠 kernel 吸收</td>
+</tr>
+<tr>
+<td>Pre-RoPE Key</td>
+<td>高</td>
+<td>必须有 fused kernel 在反量化后在线施加 RoPE，否则省下的带宽全还回去</td>
+</tr>
+<tr>
+<td>nuqX</td>
+<td>高</td>
+<td>存的是 4-bit 索引，靠查表恢复 fp16，用不了普通 affine dequant 的廉价路径</td>
+</tr>
+<tr>
+<td>Per-Vector Dense-and-Sparse</td>
+<td>最高</td>
+<td>需要 SpMV kernel 并与稠密结果合并，且稀疏结构要支持随新 token 增量更新</td>
+</tr>
+<tr>
+<td>Attention Sink</td>
+<td>低</td>
+<td>首 token 走 fp16 分支，基本是 bookkeeping</td>
+</tr>
+<tr>
+<td>Value 在线 per-token</td>
+<td>中</td>
+<td>scale 与离群阈值随新 token 实时算，依赖定制量化函数实现才不掉性能</td>
+</tr>
+</tbody></table>
+<p>kernel 本身是 4-bit 查表式实现：Key &#x2F; Value 以「LUT + 每元素索引」打包存储，加载后<strong>按需反量化</strong>以压低带宽占用，全部算术在 fp16 下做。LUT 的条目就是该层的敏感度加权非均匀数据类型，按需要表示的激活范围缩放。</p>
+<p>这里有个设计上的回报值得点出来：nuqX 用的是<strong>每层单一数据类型 + 按向量 rescale</strong>，而不是每通道&#x2F;每 token 各自一张表。否则沿 reduction 维度迭代时，每个元素都要从不同的表里取值。现在只需为每个通道或 token 载入一个 scale 和 zero-point 并广播给所有线程，共享的层级数据类型复制多份供线程并行访问。<strong>换句话说，3.3 节那个「离线导出 per-tensor 数据类型」的选择，既是精度上的妥协，也正是 kernel 能做高效的前提。</strong></p>
+<h2 id="CSR-CSC：为什么-Key-和-Value-选了不同格式"><a href="#CSR-CSC：为什么-Key-和-Value-选了不同格式" class="headerlink" title="CSR &#x2F; CSC：为什么 Key 和 Value 选了不同格式"></a>CSR &#x2F; CSC：为什么 Key 和 Value 选了不同格式</h2><p>两者都是稀疏矩阵存储格式，只存非零值加定位信息。CSR（Compressed Sparse Row）按行扫描，CSC（Compressed Sparse Column）按列扫描，互为转置，各用三个数组：非零值、另一维的下标、以及本维的起始偏移指针。</p>
+<p>KVQuant 的选择标准只有一个：<strong>新 token 到来时能不能只在数组尾部追加</strong>。Key 矩阵里新 token 是一整列，Value 矩阵里新 token 是一整行——这和两者的量化粒度正好对应。</p>
+<ul>
+<li><strong>Key 用 CSC</strong>：新列的非零值直接 append 到尾部，列指针也只在尾部加一个元素。若用 CSR，这些值要插到各行中间，且后续行指针全部要重算。</li>
+<li><strong>Value 用 CSR</strong>：同理，新 token 是最后一行，尾部追加即可；用 CSC 就要中间插入加重算列指针。</li>
+</ul>
+<p>一句话概括：<strong>哪个维度在增长，就用按那个维度排序的格式</strong>。</p>
+<p>还有两个连带的实现细节。一是稀疏分布<strong>不均匀</strong>，按行&#x2F;列分配线程会导致负载失衡，所以改用 balanced SpMV kernel 按非零值个数均分，每线程固定处理 10 个非零值；代价是同步开销变大，换来线程负载均衡。二是稠密 nuqX kernel 与稀疏 kernel <strong>合并成一次 launch</strong>，避免两路输出向量相加的额外开销。</p>
+<p>这也解释了 nuq3-1% 为何算作 3.33 有效比特：多出的 0.33 不只是 fp16 值本身，<strong>索引也要存</strong>。每个离群值约 16 bit 值加 16 bit 索引，乘 1% 即约 0.32 bit&#x2F;元素，与实测吻合——稀疏格式的开销里索引占了近一半。</p>
+<h2 id="Attention-Sink：首-token-如何被识别和保留"><a href="#Attention-Sink：首-token-如何被识别和保留" class="headerlink" title="Attention Sink：首 token 如何被识别和保留"></a>Attention Sink：首 token 如何被识别和保留</h2><p><strong>识别不需要任何检测，就是位置索引 0。</strong> KV cache 按位置顺序排列，prefill 写进去的第一个就是它。关键在于 attention sink 是个<strong>位置现象而非内容现象</strong>——论文明确指出该现象「即便首 token 在语义上无关紧要也会发生」，模型只是习惯性地把注意力倾倒在第 0 位。所以无需计算注意力分数去找 sink，无需阈值，无需运行时判断。batch 推理下就是每条序列各自的 position 0。</p>
+<p>至于 fp16 的物理保留方式，论文 Section 3.5 只说了「保留首 token 为 fp16」，Appendix R 的 kernel 细节里<strong>没有</strong>关于 sink token 的专门分支，严格说并未交代。从已有机制推测，最省事的做法是复用稀疏离群值那条通路——把 token 0 的所有元素当作离群值处理即可，该通路本就是 fp16 存储、fp16 运算，且与稠密 kernel 合并 launch，不额外付 overhead。<strong>这是推断，非论文声明。</strong></p>
+<blockquote>
+<p>容易漏掉的一半：<strong>校准也必须排除首 token</strong>。导出 nuqX 数据类型、以及离线标定 Key 的 scale 与 zero-point 时都要忽略它。这点对 Key 尤其要紧——per-channel 的 scale 沿通道共享、跨所有 token 生效，一个幅度极端的 token 0 会把它所在通道的量化范围在整条序列上撑大，而这个 token 根本不走量化路径。忘了排除，等于为一个压根没压的值牺牲全通道精度。</p>
+</blockquote>
+<p>收益的分布很不均匀，决定了它值不值得实现：</p>
+<table>
+<thead>
+<tr>
+<th>配置（不带 → 带）</th>
+<th>LLaMA-7B</th>
+<th>Llama-2-13B</th>
+<th>Llama-3-8B</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>nuq4-1%</td>
+<td>5.69 → 5.69</td>
+<td>4.59 → 4.58</td>
+<td>5.57 → 5.56</td>
+</tr>
+<tr>
+<td>nuq3-1%</td>
+<td>5.75 → 5.75</td>
+<td>4.62 → 4.61</td>
+<td>5.67 → 5.64</td>
+</tr>
+<tr>
+<td><strong>nuq2（无稀疏）</strong></td>
+<td>8.47 → <strong>7.23</strong></td>
+<td>23.34 → <strong>9.59</strong></td>
+<td>16.63 → <strong>7.04</strong></td>
+</tr>
+</tbody></table>
+<p><strong>纯 2-bit 下这一项是救命的</strong>，Llama-2-13B 从 23.34 砸到 9.59。但一旦叠上 dense-and-sparse，对 LLaMA &#x2F; Llama-2 的收益就归零（0–0.01）——因为 per-vector 的 1% 离群值抽取本来就已经把首 token 的极端值大部分捞走了，两套机制在修同一个问题。Llama-3 是例外，即便带稀疏仍保留收益（nuq3-1% 约 0.03，nuq2-1% 达 0.25）。所以若跑 3-bit &#x2F; 4-bit 带 1% 离群值的配置且不涉及 Llama-3，这一项可以不实现。</p>
+<blockquote>
+<p>论文没覆盖的交互：若把 KVQuant 与<strong>基于驱逐的 KV cache 压缩</strong>（H2O、SnapKV 那类）或滑动窗口组合，「缓冲区里的第一个」就不再等于「原始 token 0」。StreamingLLM 的结论恰恰是窗口滑动时必须钉住原始 sink token，否则质量崩盘。论文把 token 驱逐类方法明确划为正交方向，未讨论此交互，组合使用时需自行处理。</p>
+</blockquote>
+<h1 id="实测效果"><a href="#实测效果" class="headerlink" title="实测效果"></a>实测效果</h1><h2 id="困惑度与压缩率"><a href="#困惑度与压缩率" class="headerlink" title="困惑度与压缩率"></a>困惑度与压缩率</h2><p>下表取 LLaMA-7B 的 3-bit 对比（KV cache 大小按 128K 序列长度估算）。int3 和 nf3 是无分组的均匀 &#x2F; NormalFloat 量化，Atom 和 FlexGen 分别用 group size 64 和 128。</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>Wikitext-2 PPL</th>
+<th>KV cache (GB)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>fp16 基线</td>
+<td>5.68</td>
+<td>64.0</td>
+</tr>
+<tr>
+<td>int3</td>
+<td>10.87</td>
+<td>12.0</td>
+</tr>
+<tr>
+<td>nf3</td>
+<td>7.33</td>
+<td>12.0</td>
+</tr>
+<tr>
+<td>ATOM-3bit</td>
+<td>6.17</td>
+<td>12.6</td>
+</tr>
+<tr>
+<td>FlexGen-3bit</td>
+<td>5.93</td>
+<td>13.2</td>
+</tr>
+<tr>
+<td>KVQuant-3bit</td>
+<td>5.87</td>
+<td>12.0</td>
+</tr>
+<tr>
+<td><strong>KVQuant-3bit-1%</strong></td>
+<td><strong>5.75</strong></td>
+<td><strong>13.3</strong></td>
+</tr>
+</tbody></table>
+<p>跨 LLaMA、Llama-2、Llama-3、Mistral 全系列模型，相对 fp16 基线的结论是：</p>
+<ul>
+<li><strong>4-bit</strong>：PPL 退化 &lt; 0.02，显存省 3.7<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span></li>
+<li><strong>3-bit</strong>：PPL 退化 &lt; 0.1，显存省 4.8<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span></li>
+<li><strong>2-bit</strong>：PPL 退化 &lt; 0.5，显存省 6.9<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span></li>
+</ul>
+<h2 id="长上下文任务：与-KIVI-的对比更能说明问题"><a href="#长上下文任务：与-KIVI-的对比更能说明问题" class="headerlink" title="长上下文任务：与 KIVI 的对比更能说明问题"></a>长上下文任务：与 KIVI 的对比更能说明问题</h2><p>困惑度不足以说明长上下文可用性，论文补了 passkey retrieval、LongBench 和 RULER 三组评测，对比对象是同期的 KIVI（2-bit，group size 32，保留 128 元素的 fp16 residual）。以 LLaMA-2-7B-32K 为例：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>平均比特</th>
+<th>Passkey @32K</th>
+<th>LongBench</th>
+<th>RULER</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>fp16 基线</td>
+<td>16</td>
+<td>1.00</td>
+<td>31.96</td>
+<td>56.40</td>
+</tr>
+<tr>
+<td>KIVI-2-gs32-r128</td>
+<td>≈3.1</td>
+<td>0.70</td>
+<td>30.04</td>
+<td>39.78</td>
+</tr>
+<tr>
+<td>KVQuant-3bit-1%</td>
+<td>3.33</td>
+<td>1.00</td>
+<td>31.21</td>
+<td>53.65</td>
+</tr>
+<tr>
+<td>KVQuant-2bit-1%</td>
+<td>2.33</td>
+<td>1.00</td>
+<td>—</td>
+<td>36.54</td>
+</tr>
+</tbody></table>
+<p>注：平均比特按 32K 上下文估算，LongBench 一列按其 12.2K 平均 token 数估算时 KIVI 为 3.17。RULER 最大上下文 32K。</p>
+<p>同等压缩率下，3-bit KVQuant 在 RULER 上比 KIVI 高出约 14 个点；2-bit KVQuant 用小 1.5<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span> 的比特宽度拿到与 KIVI 接近的分数。作者给出的解释值得留意：<strong>KVQuant 对所有 token 一视同仁地提升表示精度，而 KIVI 保留的是一个局部的 fp16 residual 窗口</strong>——后者擅长表示上下文的尾部，但在需要调用完整上下文窗口的检索类任务上帮助有限。</p>
+<h2 id="Kernel-延迟与显存上限"><a href="#Kernel-延迟与显存上限" class="headerlink" title="Kernel 延迟与显存上限"></a>Kernel 延迟与显存上限</h2><p>作者为 4-bit 方案写了定制 CUDA kernel，负责压缩 &#x2F; 抽取稀疏离群值、压缩向量的矩阵-向量乘，以及稀疏矩阵-稠密向量乘；Key 的 kernel 在计算中顺带施加 RoPE 以支持 pre-RoPE 量化。A6000 上以 LLaMA-2-7B-32K、batch size 1 实测的平均延迟（微秒）：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi></mrow><annotation encoding="application/x-tex">l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span></span></span></span>&#x3D;2K</th>
+<th><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi></mrow><annotation encoding="application/x-tex">l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span></span></span></span>&#x3D;4K</th>
+<th><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi></mrow><annotation encoding="application/x-tex">l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span></span></span></span>&#x3D;16K</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Key — fp16 Matvec</td>
+<td>33.3</td>
+<td>59.1</td>
+<td>219.4</td>
+</tr>
+<tr>
+<td>Key — nuq4-1%</td>
+<td>25.6</td>
+<td>39.9</td>
+<td>126.3</td>
+</tr>
+<tr>
+<td>Value — fp16 Matvec</td>
+<td>26.0</td>
+<td>50.2</td>
+<td>203.7</td>
+</tr>
+<tr>
+<td>Value — nuq4-1%</td>
+<td>22.1</td>
+<td>37.9</td>
+<td>124.5</td>
+</tr>
+</tbody></table>
+<p>折算下来 Key 提速 1.2–1.6<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span>、Value 提速 1.3–1.7<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span>。也就是说<strong>压缩不是用延迟换来的，延迟本身也在降</strong>——这符合前面「KV cache 加载恒为带宽受限」的判断。</p>
+<p>标题里那个 1000 万 token 来自 nuq2（不抽离群值，8<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span> 压缩）：LLaMA-7B 的 KV cache 在 1M 上下文下从 512 GB 降到 64.1 GB，<strong>单张 A100-80GB 可服务 1M 上下文</strong>；10M 下从 4882.8 GB 降到 611.5 GB，<strong>8 卡系统可服务 10M 上下文</strong>。</p>
+<p>此外，KV cache 量化与权重量化是正交的。叠加 SqueezeLLM 的 dense-and-sparse 权重量化后，LLaMA-7B 在 w4-s45 权重下用 nuq4-1% 量化 KV cache，PPL 仅从 5.77 变为 5.79；w3-s45 权重配 nuq3-1% 为 6.13 → 6.23。</p>
+<h1 id="边界与限制"><a href="#边界与限制" class="headerlink" title="边界与限制"></a>边界与限制</h1><p>论文在 Appendix S 自陈了三点，另有几点来自其实验设定，落地前值得先对一下：</p>
+<ul>
+<li><strong>只解决推理，不解决训练</strong>。要得到 100K 以上上下文的模型本身仍需大量工作，这与 KVQuant 正交——它的前提是你已经有一个长上下文模型。</li>
+<li><strong>延迟数据只覆盖 generation，不覆盖 prefill</strong>。benchmark 针对的是带宽受限的解码阶段；prompt processing 需要一次性压缩多个 Key &#x2F; Value，这一路径未做评测。</li>
+<li><strong>稀疏矩阵的显存分配还没优化</strong>。当前端到端实现中，新 token 的数据与历史数据拼接时需要拷贝已有数据，存在重分配开销。作者计划用 blocked allocation 改进。</li>
+<li><strong>依赖校准集</strong>。论文全部结果使用 Wikitext-2 训练集的 16 条 2K 样本校准（Appendix Q 另有校准数据鲁棒性实验）。换领域部署时这一环需要自己验证。</li>
+<li><strong>2-bit 在硬检索任务上仍有明显损失</strong>。困惑度看着只退化 &lt; 0.5，但 RULER 上 2-bit 从 56.40 掉到 36.54。<strong>低比特下别只看 PPL</strong>。</li>
+<li><strong>kernel 实现针对 4-bit</strong>，延迟数据为 batch size 1、A6000 环境；per-channel 使量化维度与 reduction 维度错位，对自行实现 kernel 的团队是额外成本。</li>
+</ul>
+<h1 id="一句话结论"><a href="#一句话结论" class="headerlink" title="一句话结论"></a>一句话结论</h1><p>KVQuant 的贡献不在「用量化压 KV cache」这个方向本身，而在于<strong>把 Key &#x2F; Value 的离群结构差异吃透后，为两者分别选对了量化粒度，并把统计量的离线 &#x2F; 在线归属划清</strong>。结果是 3-bit 下近乎无损、4.8<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span> 压缩，且延迟同步下降。如果你在做长上下文推理服务，这是目前性价比很高的一条路；若打算上 2-bit，务必在真实检索任务上单独验证，不要只信困惑度。</p>
+<p>代码开源在 <a target="_blank" rel="noopener" href="https://github.com/SqueezeAILab/KVQuant">SqueezeAILab&#x2F;KVQuant</a>。</p>
+<h1 id="参考链接"><a href="#参考链接" class="headerlink" title="参考链接"></a>参考链接</h1><ul>
+<li><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2401.18079">KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization（arXiv:2401.18079）</a></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/SqueezeAILab/KVQuant">SqueezeAILab&#x2F;KVQuant — 官方实现</a></li>
+</ul>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/" class="print-no-link">#量化论文</a>
+      
+        <a href="/tags/KV-Cache/" class="print-no-link">#KV Cache</a>
+      
+        <a href="/tags/3bit/" class="print-no-link">#3bit</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文</div>
+      <div>https://jilei-hou.github.io/2026/11/07/KVQuant/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>Jilei Hou</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/11/07/QServe/" title="QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/11/07/KIVI/" title="KIVI：免调优的 2bit KV Cache 量化">
+                        <span class="hidden-mobile">KIVI：免调优的 2bit KV Cache 量化</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

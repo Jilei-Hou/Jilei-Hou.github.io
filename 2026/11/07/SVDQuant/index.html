@@ -1,0 +1,1323 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="Jilei Hou">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="一句话总结： SVDQuant 先把激活里的离群值迁移到权重，再用 SVD 把权重的主成分拆进一个 16-bit 低秩分支，只把剩下的残差量化到 4 bit；配套的推理引擎 Nunchaku 把低秩分支和 4-bit 计算合并进同一组 kernel。效果是 12B 的 FLUX.1 能在 16GB 显存的笔记本 RTX 4090 上运行，单步延迟约为 NF4（只量化权重）的 1&#x2F;3，画">
+<meta property="og:type" content="article">
+<meta property="og:title" content="SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit">
+<meta property="og:url" content="https://jilei-hou.github.io/2026/11/07/SVDQuant/index.html">
+<meta property="og:site_name" content="455のblog">
+<meta property="og:description" content="一句话总结： SVDQuant 先把激活里的离群值迁移到权重，再用 SVD 把权重的主成分拆进一个 16-bit 低秩分支，只把剩下的残差量化到 4 bit；配套的推理引擎 Nunchaku 把低秩分支和 4-bit 计算合并进同一组 kernel。效果是 12B 的 FLUX.1 能在 16GB 显存的笔记本 RTX 4090 上运行，单步延迟约为 NF4（只量化权重）的 1&#x2F;3，画">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://jilei-hou.github.io/img/SVDQuant/fig1.png">
+<meta property="og:image" content="https://jilei-hou.github.io/img/SVDQuant/pipeline.jpg">
+<meta property="og:image" content="https://jilei-hou.github.io/img/SVDQuant/fig4.png">
+<meta property="og:image" content="https://jilei-hou.github.io/img/SVDQuant/fig9.png">
+<meta property="article:published_time" content="2026-11-07T10:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-22T10:01:50.721Z">
+<meta property="article:author" content="Jilei Hou">
+<meta property="article:tag" content="量化论文">
+<meta property="article:tag" content="W4A4">
+<meta property="article:tag" content="扩散模型">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://jilei-hou.github.io/img/SVDQuant/fig1.png">
+  
+  
+  
+  <title>SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit - 455のblog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/KaTeX/0.16.2/katex.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jilei-hou.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 6.2.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>455のblog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-07 18:00" pubdate>
+          2026年11月7日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          9.3k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          78 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>一句话总结：</strong> SVDQuant 先把激活里的离群值迁移到权重，再用 SVD 把权重的主成分拆进一个 16-bit 低秩分支，只把剩下的残差量化到 4 bit；配套的推理引擎 Nunchaku 把低秩分支和 4-bit 计算合并进同一组 kernel。效果是 12B 的 FLUX.1 能在 16GB 显存的笔记本 RTX 4090 上运行，单步延迟约为 NF4（只量化权重）的 1&#x2F;3，画质接近原模型。</p>
+</blockquote>
+<p><strong>适合谁读：</strong> 了解 INT8 &#x2F; INT4 量化基本概念、关心扩散模型部署成本的算法和推理工程师。读完可以了解：扩散模型为什么必须同时量化权重和激活，SVDQuant 怎么处理离群值，Nunchaku 怎么消掉低秩分支的额外开销，以及这套方法在什么条件下有效。</p>
+<p><strong>记法：</strong> WxAy 表示权重 x bit、激活 y bit。W4A4 指权重和激活都是 4 bit；W4A16 指只量化权重，NF4 属于这一类。NVFP4 是 NVIDIA Blackwell 架构原生支持的 4-bit 浮点格式。</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文</td>
+<td>SVDQuant: Absorbing Outliers by Low-Rank Components for 4-Bit Diffusion Models</td>
+</tr>
+<tr>
+<td>作者</td>
+<td>Muyang Li*、Yujun Lin*、Zhekai Zhang*、Tianle Cai、Xiuyu Li、Junxian Guo、Enze Xie、Chenlin Meng、Jun-Yan Zhu、Song Han（* 为共同一作）</td>
+</tr>
+<tr>
+<td>机构</td>
+<td>MIT、NVIDIA、CMU、Princeton、UC Berkeley、SJTU、Pika Labs</td>
+</tr>
+<tr>
+<td>发表</td>
+<td>ICLR 2025 Spotlight。arXiv 首版发布于 2024-11-07，本文依据 2025-11-08 的 v4</td>
+</tr>
+<tr>
+<td>链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2411.05007">arXiv 论文</a></td>
+</tr>
+</tbody></table>
+<h1 id="核心结论"><a href="#核心结论" class="headerlink" title="核心结论"></a>核心结论</h1><ul>
+<li><strong>画质：</strong> 在 FLUX.1、PixArt-Σ、SANA、SDXL、SDXL-Turbo 上实现了 W4A4，画质明显好于其他 4-bit 方案。以 FLUX.1-dev 为例，W4A4 的 FID、ImageReward、LPIPS、PSNR 四项指标都优于只量化权重的 NF4（W4A16）。</li>
+<li><strong>显存：</strong> FLUX.1-dev 的 DiT 权重从 22.2 GiB 降到 6.1 GiB（3.6×，其中低秩分支占 0.3 GiB），DiT 推理显存从 24.4 GiB 降到 6.9 GiB（3.5×）。</li>
+<li><strong>速度：</strong> 单步延迟约为 NF4 的 1&#x2F;3（RTX 4090 上用 INT4，RTX 5090 上用 NVFP4）。在 16GB 显存的笔记本 RTX 4090 上，BF16 模型只能逐层 offload 到 CPU，INT4 模型可以整个放进显存，单步延迟从 4382 ms 降到 433 ms（10.1×）。</li>
+<li><strong>LoRA：</strong> 现成的 LoRA 可以直接用在 4-bit 模型上，不需要重新量化。</li>
+</ul>
+<p><img src="/../img/SVDQuant/fig1.png" srcset="/img/loading.gif" lazyload alt="论文图 1：上排为 FLUX.1-dev 在 16GB 笔记本 RTX 4090 上的对比（25 步，E2E 为含文本编码器和 VAE 解码的端到端延迟）；下排为 PixArt-Σ 上与 ViDiT-Q、朴素 INT4 的对比"></p>
+<h1 id="背景：为什么扩散模型很难靠-4-bit-加速"><a href="#背景：为什么扩散模型很难靠-4-bit-加速" class="headerlink" title="背景：为什么扩散模型很难靠 4 bit 加速"></a>背景：为什么扩散模型很难靠 4 bit 加速</h1><p>扩散模型的参数量增长很快：Stable Diffusion 1.4 约 8 亿参数，SDXL 26 亿，FLUX.1 已到 120 亿。论文图 2 显示，同等参数量下扩散模型的计算量远高于 LLM，而且随模型规模增长得更快，显存和延迟都成了部署瓶颈。</p>
+<p>只量化权重的 4-bit 方案（NF4、AWQ 这类 W4A16 方法）在扩散模型上基本不提速。LLM 小 batch 解码时主要卡在读取权重的显存带宽上，压缩权重就能提速；扩散模型即使 batch 为 1 也是计算密集型，4-bit 权重在计算前要先还原成 16 bit，计算量没有减少。想真正提速，权重和激活必须量化到同一位宽，才能用上 INT4 &#x2F; FP4 的 Tensor Core。</p>
+<p>W4A4 的难点在离群值。权重和激活里都有少数幅值特别大的通道，而 4 bit 只有 16 个量化等级，一个离群值就会把整组的量化步长撑大，其余数值的精度随之下降。论文命题 4.1 给出了线性层量化误差的上界：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>X</mi><mo separator="true">,</mo><mi>W</mi><mo stretchy="false">)</mo><mo>≤</mo><mo stretchy="false">∥</mo><mi>X</mi><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mtext> </mtext><mo stretchy="false">∥</mo><mi>W</mi><mo>−</mo><mi>Q</mi><mo stretchy="false">(</mo><mi>W</mi><mo stretchy="false">)</mo><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mo>+</mo><mo stretchy="false">∥</mo><mi>X</mi><mo>−</mo><mi>Q</mi><mo stretchy="false">(</mo><mi>X</mi><mo stretchy="false">)</mo><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mtext> </mtext><mrow><mo fence="true">(</mo><mo stretchy="false">∥</mo><mi>W</mi><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mo>+</mo><mo stretchy="false">∥</mo><mi>W</mi><mo>−</mo><mi>Q</mi><mo stretchy="false">(</mo><mi>W</mi><mo stretchy="false">)</mo><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">E(X,W) \le \lVert X\rVert_F\,\lVert W-Q(W)\rVert_F + \lVert X-Q(X)\rVert_F\,\left(\lVert W\rVert_F + \lVert W-Q(W)\rVert_F\right)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mclose">)</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mclose">)</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">(</span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mclose">)</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;">)</span></span></span></span></span></span></p>
+<p>误差同时取决于权重和激活各自的幅值和量化误差，只处理其中一边不够。现有方法用在扩散模型 W4A4 上的问题如下：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>怎么处理离群值</th>
+<th>用在扩散模型 W4A4 上的问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>只量化权重（NF4 等 W4A16）</td>
+<td>激活保持 16 bit，绕开激活离群值</td>
+<td>能省显存，但计算前要把权重还原成 16 bit，不提速</td>
+</tr>
+<tr>
+<td>平滑（SmoothQuant 等）</td>
+<td>按通道把激活的幅值转移给权重</td>
+<td>4 bit 下权重和激活都很敏感，离群值只是从激活挪到了权重</td>
+</tr>
+<tr>
+<td>旋转（QuaRot、SpinQuant）</td>
+<td>用正交变换把离群值打散</td>
+<td>DiT 的自适应归一化（adaLN）参数在运行时生成，旋转无法提前融进投影层权重；在线旋转开销大</td>
+</tr>
+<tr>
+<td>量化感知训练（QAT）</td>
+<td>训练中让模型适应低精度</td>
+<td>FLUX.1 这类 10B 以上的模型训练成本过高</td>
+</tr>
+<tr>
+<td>低秩补偿（LoRC）</td>
+<td>量化后用低秩矩阵拟合量化误差</td>
+<td>量化误差的奇异值分布很平，低秩近似补不回来</td>
+</tr>
+</tbody></table>
+<h1 id="方法：SVDQuant-用低秩分支吸收离群值"><a href="#方法：SVDQuant-用低秩分支吸收离群值" class="headerlink" title="方法：SVDQuant 用低秩分支吸收离群值"></a>方法：SVDQuant 用低秩分支吸收离群值</h1><p>SVDQuant 分三步：先用平滑把离群值集中到权重，再用 SVD 把权重的主成分拆进一个 16-bit 低秩分支，最后只把残差量化到 4 bit。下图是一个线性层在离线准备和在线推理时的数据流，在线部分的 kernel 融合在下一节展开。</p>
+<p><img src="/../img/SVDQuant/pipeline.jpg" srcset="/img/loading.gif" lazyload alt="SVDQuant 线性层的数据流：离线准备与在线推理"></p>
+<h2 id="平滑：把离群值集中到权重"><a href="#平滑：把离群值集中到权重" class="headerlink" title="平滑：把离群值集中到权重"></a>平滑：把离群值集中到权重</h2><p>对每个输入通道选一个系数 λ，激活除以 λ、权重乘以 λ，矩阵乘的结果不变：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mover accent="true"><mi>X</mi><mo>^</mo></mover><mo>=</mo><mi>X</mi><mtext> </mtext><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">(</mo><mi>λ</mi><msup><mo stretchy="false">)</mo><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo separator="true">,</mo><mspace width="1em"><mover accent="true"><mi>W</mi><mo>^</mo></mover><mo>=</mo><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">(</mo><mi>λ</mi><mo stretchy="false">)</mo><mtext> </mtext><mi>W</mi><mo separator="true">,</mo><mspace width="1em"><mover accent="true"><mi>X</mi><mo>^</mo></mover><mover accent="true"><mi>W</mi><mo>^</mo></mover><mo>=</mo><mi>X</mi><mi>W</mi></mspace></mspace></mrow><annotation encoding="application/x-tex">\hat{X} = X\,\mathrm{diag}(\lambda)^{-1},\quad \hat{W} = \mathrm{diag}(\lambda)\,W,\quad \hat{X}\hat{W} = XW</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9468em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1968em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">diag</span></span><span class="mopen">(</span><span class="mord mathnormal">λ</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1968em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">diag</span></span><span class="mopen">(</span><span class="mord mathnormal">λ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span></span></span></span></p>
+<p>λ 沿用 SmoothQuant 的公式 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi mathvariant="normal">∣</mi><msub><mi>X</mi><mrow><mo>:</mo><mo separator="true">,</mo><mi>i</mi></mrow></msub><mi mathvariant="normal">∣</mi><msup><mo stretchy="false">)</mo><mi>α</mi></msup><mi mathvariant="normal">/</mi><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi mathvariant="normal">∣</mi><msub><mi>W</mi><mrow><mi>i</mi><mo separator="true">,</mo><mo>:</mo></mrow></msub><mi mathvariant="normal">∣</mi><msup><mo stretchy="false">)</mo><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow></msup></mrow><annotation encoding="application/x-tex">\lambda_i = \max(|X_{:,i}|)^{\alpha} / \max(|W_{i,:}|)^{1-\alpha}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1002em;vertical-align:-0.2861em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">∣</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mrel mtight">:</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">i</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0037em;">α</span></span></span></span></span></span></span></span></span><span class="mord">/</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">∣</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mpunct mtight">,</span><span class="mrel mtight">:</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mbin mtight">−</span><span class="mord mathnormal mtight" style="margin-right:0.0037em;">α</span></span></span></span></span></span></span></span></span></span></span></span>，迁移强度 α 按层在校准集上搜索，目标是做完 SVD 后该层输出的均方误差最小。</p>
+<p>平滑后激活变得好量化，但权重的幅值和离群值反而变大（论文图 4 的 (c)(d)）。只做这一步，总误差下降有限。</p>
+<h2 id="SVD：把权重主成分拆进-16-bit-低秩分支"><a href="#SVD：把权重主成分拆进-16-bit-低秩分支" class="headerlink" title="SVD：把权重主成分拆进 16-bit 低秩分支"></a>SVD：把权重主成分拆进 16-bit 低秩分支</h2><p>把平滑后的权重分解成低秩部分和残差：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mover accent="true"><mi>W</mi><mo>^</mo></mover><mo>=</mo><msub><mi>L</mi><mn>1</mn></msub><msub><mi>L</mi><mn>2</mn></msub><mo>+</mo><mi>R</mi><mo separator="true">,</mo><mspace width="1em"><msub><mi>L</mi><mn>1</mn></msub><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mi>m</mi><mo>×</mo><mi>r</mi></mrow></msup><mo separator="true">,</mo><mtext> </mtext><msub><mi>L</mi><mn>2</mn></msub><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mi>r</mi><mo>×</mo><mi>n</mi></mrow></msup></mspace></mrow><annotation encoding="application/x-tex">\hat{W} = L_1 L_2 + R,\quad L_1 \in \mathbb{R}^{m\times r},\ L_2 \in \mathbb{R}^{r\times n}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9468em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0158em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8213em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mbin mtight">×</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8213em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8213em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span><span class="mbin mtight">×</span><span class="mord mathnormal mtight">n</span></span></span></span></span></span></span></span></span></span></span></span></span></p>
+<p>前向计算随之拆成两路：低秩分支 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>X</mi><mo>^</mo></mover><msub><mi>L</mi><mn>1</mn></msub><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\hat{X}L_1L_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0968em;vertical-align:-0.15em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 用 16 bit 计算，残差分支 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo stretchy="false">(</mo><mover accent="true"><mi>X</mi><mo>^</mo></mover><mo stretchy="false">)</mo><mi>Q</mi><mo stretchy="false">(</mo><mi>R</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">Q(\hat{X})Q(R)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1968em;vertical-align:-0.25em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose">)</span></span></span></span> 用 4 bit 计算。</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>X</mi><mi>W</mi><mo>=</mo><mover accent="true"><mi>X</mi><mo>^</mo></mover><mover accent="true"><mi>W</mi><mo>^</mo></mover><mo>≈</mo><mover accent="true"><mi>X</mi><mo>^</mo></mover><msub><mi>L</mi><mn>1</mn></msub><msub><mi>L</mi><mn>2</mn></msub><mo>+</mo><mi>Q</mi><mo stretchy="false">(</mo><mover accent="true"><mi>X</mi><mo>^</mo></mover><mo stretchy="false">)</mo><mtext> </mtext><mi>Q</mi><mo stretchy="false">(</mo><mi>R</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">XW = \hat{X}\hat{W} \approx \hat{X}L_1L_2 + Q(\hat{X})\,Q(R)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.9468em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0968em;vertical-align:-0.15em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1968em;vertical-align:-0.25em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">Q</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose">)</span></span></span></span></span></p>
+<p>这样量化误差只来自残差这一路。平滑后的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>X</mi><mo>^</mo></mover></mrow><annotation encoding="application/x-tex">\hat{X}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9468em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">^</span></span></span></span></span></span></span></span></span></span> 已经没有明显离群值，剩下的目标是让 R 尽量小。论文命题 4.2 表明，R 的量化误差上界与 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∥</mo><mi>R</mi><msub><mo stretchy="false">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\lVert R\rVert_F</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 成正比；而让 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∥</mo><mi>R</mi><msub><mo stretchy="false">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\lVert R\rVert_F</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 最小的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mn>1</mn></msub><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">L_1L_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 就是截断 SVD（Eckart–Young–Mirsky 定理），即取 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>W</mi><mo>^</mo></mover></mrow><annotation encoding="application/x-tex">\hat{W}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9468em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span></span></span></span> 的前 r 个奇异值和对应的奇异向量，此时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∥</mo><mi>R</mi><msub><mo stretchy="false">∥</mo><mi>F</mi></msub><mo>=</mo><msqrt><mrow><msub><mo>∑</mo><mrow><mi>i</mi><mo>&gt;</mo><mi>r</mi></mrow></msub><msubsup><mi>σ</mi><mi>i</mi><mn>2</mn></msubsup></mrow></msqrt></mrow><annotation encoding="application/x-tex">\lVert R\rVert_F = \sqrt{\sum_{i&gt;r}\sigma_i^2}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∥</span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mclose"><span class="mclose">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">F</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.84em;vertical-align:-0.6206em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.2194em;"><span class="svg-align" style="top:-3.8em;"><span class="pstrut" style="height:3.8em;"></span><span class="mord" style="padding-left:1em;"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.162em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">&gt;</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3271em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7959em;"><span style="top:-2.4231em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.0448em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2769em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.1794em;"><span class="pstrut" style="height:3.8em;"></span><span class="hide-tail" style="min-width:1.02em;height:1.88em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.88em" viewbox="0 0 400000 1944" preserveaspectratio="xMinYMin slice"><path d="M983 90
+l0 -0
+c4,-6.7,10,-10,18,-10 H400000v40
+H1013.1s-83.4,268,-264.1,840c-180.7,572,-277,876.3,-289,913c-4.7,4.7,-12.7,7,-24,7
+s-12,0,-12,0c-1.3,-3.3,-3.7,-11.7,-7,-25c-35.3,-125.3,-106.7,-373.3,-214,-744
+c-10,12,-21,25,-33,39s-32,39,-32,39c-6,-5.3,-15,-14,-27,-26s25,-30,25,-30
+c26.7,-32.7,52,-63,76,-91s52,-60,52,-60s208,722,208,722
+c56,-175.3,126.3,-397.3,211,-666c84.7,-268.7,153.8,-488.2,207.5,-658.5
+c53.7,-170.3,84.5,-266.8,92.5,-289.5z
+M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.6206em;"><span></span></span></span></span></span></span></span></span>。</p>
+<p>这一步有效，是因为平滑后权重的奇异值分布很陡：前 32 个左右急剧下降，之后变平（论文图 5）。拿走头部的几十个奇异值，残差的幅值和离群值都明显减小。</p>
+<p><img src="/../img/SVDQuant/fig4.png" srcset="/img/loading.gif" lazyload alt="论文图 4：PixArt-Σ 中一层的数值分布，红色为离群值。(a)(b) 原始激活和权重都有离群值；(c)(d) 平滑后激活变好量化，权重的离群值增多；(e) 减去低秩分支后，残差 R 的范围收窄，基本没有离群值"></p>
+<h2 id="实现细节"><a href="#实现细节" class="headerlink" title="实现细节"></a>实现细节</h2><ul>
+<li><strong>秩：</strong> 4-bit 设置用 r &#x3D; 32，8-bit 设置用 r &#x3D; 16。低秩分支增加的参数和计算占比为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>m</mi><mo>+</mo><mi>n</mi><mo stretchy="false">)</mo><mtext> </mtext><mi>r</mi><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mi>m</mi><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(m+n)\,r/(mn)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">/</span><span class="mopen">(</span><span class="mord mathnormal">mn</span><span class="mclose">)</span></span></span></span>，可以忽略。</li>
+<li><strong>残差量化：</strong> 从 v3（ICLR 正式版）起用 GPTQ 量化残差权重。论文还会迭代几轮：用权重减去 Q(R) 重新分解，更新低秩分支和残差，取误差最小的一次。</li>
+<li><strong>量化粒度：</strong> 权重和激活都用逐组对称量化。INT4 每 64 个元素一组，scale 为 16 bit；NVFP4 每 16 个元素一组，scale 为 FP8，由 Blackwell GPU 原生支持。</li>
+<li><strong>保留 16 bit 的部分：</strong> FLUX.1 中自适应归一化（adaLN）线性层的输入保持 16 bit（即 W4A16）；其他模型的 cross-attention K &#x2F; V 投影保持 16 bit，这部分只占总耗时不到 5%。</li>
+</ul>
+<h1 id="推理引擎-Nunchaku：消掉低秩分支的访存开销"><a href="#推理引擎-Nunchaku：消掉低秩分支的访存开销" class="headerlink" title="推理引擎 Nunchaku：消掉低秩分支的访存开销"></a>推理引擎 Nunchaku：消掉低秩分支的访存开销</h1><p>低秩分支的计算量很小，单独运行却不快。r &#x3D; 32 时它的 FLOPs 可以忽略，但它要额外读一次 16-bit 输入、写一次 16-bit 输出，数据量和主分支相同，瓶颈从计算变成了访存；输出放不进 GPU L2 cache 时更明显。论文在 QKV 投影上测得，单独运行 rank 32 的低秩分支会让延迟增加约 57%（论文图 6）。</p>
+<h2 id="kernel-融合"><a href="#kernel-融合" class="headerlink" title="kernel 融合"></a>kernel 融合</h2><p>Nunchaku 利用了两组数据共享关系：</p>
+<ul>
+<li>Down Projection（乘 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">L_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>）和 Quantize 读取同一份输入，合并为一个 kernel，输入只读一次。</li>
+<li>Up Projection（乘 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">L_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>）和 4-bit GEMM 写入同一份输出，合并为一个 kernel，输出只写一次。</li>
+</ul>
+<p>kernel 调用次数因此减半，低秩分支的额外延迟降到 5%~10%。下表是 FLUX.1 在桌面 RTX 4090 上的单步延迟（论文附录表 4）：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>单步延迟（ms）</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16</td>
+<td>657</td>
+<td>原模型</td>
+</tr>
+<tr>
+<td>INT8</td>
+<td>282</td>
+<td>权重和激活均为 8 bit</td>
+</tr>
+<tr>
+<td>朴素 INT4（无低秩分支）</td>
+<td>212</td>
+<td>仅作速度参考，画质最差</td>
+</tr>
+<tr>
+<td>SVDQuant，未融合</td>
+<td>250</td>
+<td>低秩分支带来 18% 开销</td>
+</tr>
+<tr>
+<td><strong>SVDQuant + Nunchaku</strong></td>
+<td><strong>218</strong></td>
+<td>只比朴素 INT4 慢 6 ms（约 3%）</td>
+</tr>
+</tbody></table>
+<h2 id="LoRA-不用重新量化"><a href="#LoRA-不用重新量化" class="headerlink" title="LoRA 不用重新量化"></a>LoRA 不用重新量化</h2><p>以往的量化模型要挂 LoRA，需要先把 LoRA 合并进主权重再重新量化，因为单独运行 LoRA 分支会有同样的访存开销。Nunchaku 可以把 LoRA 直接拼进已有的低秩分支（秩略微增加），一起走融合 kernel。论文在 INT4 FLUX.1-dev 上测试了 Realism、Ghibsky Illustration、Anime、Children Sketch、Yarn Art 五种社区 LoRA，样例中 4-bit 模型的风格和画质与 16-bit 版本基本一致。这部分只有定性对比，没有量化指标。</p>
+<p><img src="/../img/SVDQuant/fig9.png" srcset="/img/loading.gif" lazyload alt="论文图 9：五种 LoRA 分别作用于 BF16 原模型（上排）和 INT4 模型（下排）的效果"></p>
+<h1 id="实验结果"><a href="#实验结果" class="headerlink" title="实验结果"></a>实验结果</h1><h2 id="实验设置"><a href="#实验设置" class="headerlink" title="实验设置"></a>实验设置</h2><ul>
+<li><strong>模型：</strong> FLUX.1-dev（50 步）、FLUX.1-schnell（4 步）、PixArt-Σ（20 步）、SANA-1.6B（20 步）、SDXL（30 步）、SDXL-Turbo（4 步），覆盖 DiT 和 UNet 两类骨干。</li>
+<li><strong>数据：</strong> 用 COCO Captions 的随机 prompt 做校准；评测时从 MJHQ-30K 和 sDCI 各随机抽取 5K 条 prompt。</li>
+<li><strong>对比方法：</strong> NF4（W4A16）、ViDiT-Q、MixDQ、TensorRT 的 8-bit 量化，以及 round-to-nearest（RTN）。</li>
+<li><strong>指标：</strong> FID（越低越好）和 ImageReward（越高越好）衡量画质；LPIPS（越低越好）和 PSNR（越高越好）衡量与 16-bit 模型输出的相似度。</li>
+</ul>
+<h2 id="画质"><a href="#画质" class="headerlink" title="画质"></a>画质</h2><p>下表摘自论文表 1 的 MJHQ 部分，只列 16-bit 原模型和 4-bit 档位的结果：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>方法</th>
+<th>精度</th>
+<th>FID ↓</th>
+<th>ImageReward ↑</th>
+<th>LPIPS ↓</th>
+<th>PSNR ↑</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FLUX.1-dev（50 步）</td>
+<td>原模型</td>
+<td>BF16</td>
+<td>20.3</td>
+<td>0.953</td>
+<td>–</td>
+<td>–</td>
+</tr>
+<tr>
+<td>FLUX.1-dev（50 步）</td>
+<td>NF4</td>
+<td>W4A16</td>
+<td>20.6</td>
+<td>0.910</td>
+<td>0.272</td>
+<td>19.5</td>
+</tr>
+<tr>
+<td>FLUX.1-dev（50 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>INT W4A4</td>
+<td>19.9</td>
+<td>0.935</td>
+<td>0.223</td>
+<td>21.0</td>
+</tr>
+<tr>
+<td>FLUX.1-dev（50 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>NVFP4 W4A4</td>
+<td>20.4</td>
+<td>0.937</td>
+<td>0.208</td>
+<td>21.4</td>
+</tr>
+<tr>
+<td>PixArt-Σ（20 步）</td>
+<td>原模型</td>
+<td>FP16</td>
+<td>16.6</td>
+<td>0.944</td>
+<td>–</td>
+<td>–</td>
+</tr>
+<tr>
+<td>PixArt-Σ（20 步）</td>
+<td>ViDiT-Q</td>
+<td>INT W4A8</td>
+<td>37.3</td>
+<td>0.573</td>
+<td>0.611</td>
+<td>12.0</td>
+</tr>
+<tr>
+<td>PixArt-Σ（20 步）</td>
+<td>ViDiT-Q</td>
+<td>INT W4A4</td>
+<td>412</td>
+<td>−2.27</td>
+<td>0.854</td>
+<td>6.44</td>
+</tr>
+<tr>
+<td>PixArt-Σ（20 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>INT W4A4</td>
+<td>19.2</td>
+<td>0.878</td>
+<td>0.323</td>
+<td>17.6</td>
+</tr>
+<tr>
+<td>PixArt-Σ（20 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>NVFP4 W4A4</td>
+<td>16.6</td>
+<td>0.940</td>
+<td>0.271</td>
+<td>18.5</td>
+</tr>
+<tr>
+<td>SDXL-Turbo（4 步）</td>
+<td>原模型</td>
+<td>FP16</td>
+<td>24.3</td>
+<td>0.845</td>
+<td>–</td>
+<td>–</td>
+</tr>
+<tr>
+<td>SDXL-Turbo（4 步）</td>
+<td>MixDQ</td>
+<td>INT W4A8</td>
+<td>27.7</td>
+<td>0.708</td>
+<td>0.402</td>
+<td>15.7</td>
+</tr>
+<tr>
+<td>SDXL-Turbo（4 步）</td>
+<td>MixDQ</td>
+<td>INT W4A4</td>
+<td>353</td>
+<td>−2.26</td>
+<td>0.685</td>
+<td>11.0</td>
+</tr>
+<tr>
+<td>SDXL-Turbo（4 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>INT W4A4</td>
+<td>24.6</td>
+<td>0.816</td>
+<td>0.262</td>
+<td>18.1</td>
+</tr>
+<tr>
+<td>SDXL-Turbo（4 步）</td>
+<td><strong>SVDQuant</strong></td>
+<td>NVFP4 W4A4</td>
+<td>24.4</td>
+<td>0.832</td>
+<td>0.231</td>
+<td>18.9</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>其他方法的 W4A4 直接失效：</strong> ViDiT-Q 在 PixArt-Σ 上 FID 为 412，MixDQ 在 SDXL-Turbo 上为 353。在 MJHQ 上，SVDQuant 的 W4A4 在这两个模型上的四项指标都好于它们的 W4A8。</li>
+<li><strong>FLUX.1-dev 上全面优于 NF4：</strong> SVDQuant 的 INT4 和 NVFP4 在 MJHQ 和 sDCI 上的四项指标都好于 NF4。</li>
+<li><strong>NVFP4 比 INT4 更接近原模型：</strong> 所有模型上 NVFP4 的 LPIPS 和 PSNR 都好于 INT4，论文归因于 NVFP4 的分组更小（16 vs 64）。参数只有 6 亿的 PixArt-Σ 上，NVFP4 的 FID 为 16.6，与 FP16 持平，INT4 为 19.2。</li>
+<li><strong>其他模型：</strong> SDXL 上 4-bit 结果与 TensorRT 的 8-bit 量化相当；SANA-1.6B 上 LPIPS 和 PSNR 明显好于同精度的 RTN。8 bit 下 SVDQuant 的输出与 16-bit 模型几乎一致，各模型 PSNR 都在 21 以上，FLUX.1-dev 达到 27.0。</li>
+</ul>
+<h2 id="效率"><a href="#效率" class="headerlink" title="效率"></a>效率</h2><p>下表为 FLUX.1-dev（12B）的实测数据，摘自论文图 8：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>BF16</th>
+<th>NF4（W4A16）</th>
+<th>SVDQuant（W4A4）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DiT 模型大小</td>
+<td>22.2 GiB</td>
+<td>5.8 GiB</td>
+<td>6.1 GiB</td>
+</tr>
+<tr>
+<td>DiT 推理显存</td>
+<td>24.4 GiB</td>
+<td>9.8 GiB</td>
+<td>6.9 GiB</td>
+</tr>
+<tr>
+<td>单步延迟：桌面 RTX 4090</td>
+<td>657 ms</td>
+<td>660 ms</td>
+<td>218 ms（INT4）</td>
+</tr>
+<tr>
+<td>单步延迟：笔记本 RTX 4090（16GB）</td>
+<td>4382 ms（需 CPU offload）</td>
+<td>1320 ms</td>
+<td>433 ms（INT4）</td>
+</tr>
+<tr>
+<td>单步延迟：桌面 RTX 5090</td>
+<td>484 ms</td>
+<td>496 ms</td>
+<td>162 ms（NVFP4）</td>
+</tr>
+</tbody></table>
+<ul>
+<li>桌面 4090 和 5090 上，NF4 比 BF16 还略慢（660 vs 657 ms，496 vs 484 ms），印证了只量化权重在计算密集的扩散模型上不提速。</li>
+<li>笔记本 4090 上的 10.1× 有两个来源：4-bit 计算本身，以及模型能整个放进 16GB 显存、不再需要 CPU offload。和同样放得进显存的 NF4 相比，提速约 3×（1320 vs 433 ms）。</li>
+</ul>
+<h2 id="消融与取舍"><a href="#消融与取舍" class="headerlink" title="消融与取舍"></a>消融与取舍</h2><p>论文图 10 在 PixArt-Σ 上（rank 64）比较了几种做法：只做 SVD 和朴素量化都严重劣化；只做平滑略有改善，结果仍不理想；LoRC 用低秩分支补偿量化误差，效果有限；平滑加 SVD 低秩分支（即 SVDQuant）画质最好。附录表 3 进一步拆开了低秩分支和 GPTQ 各自的贡献（INT4，MJHQ）：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>低秩分支</th>
+<th>GPTQ</th>
+<th>ImageReward ↑</th>
+<th>LPIPS ↓</th>
+<th>PSNR ↑</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FLUX.1-dev</td>
+<td>✗</td>
+<td>✗</td>
+<td>0.908</td>
+<td>0.322</td>
+<td>18.5</td>
+</tr>
+<tr>
+<td>FLUX.1-dev</td>
+<td>✗</td>
+<td>✓</td>
+<td>0.933</td>
+<td>0.297</td>
+<td>19.1</td>
+</tr>
+<tr>
+<td>FLUX.1-dev</td>
+<td>✓</td>
+<td>✗</td>
+<td>0.926</td>
+<td>0.256</td>
+<td>20.1</td>
+</tr>
+<tr>
+<td>FLUX.1-dev</td>
+<td>✓</td>
+<td>✓</td>
+<td>0.935</td>
+<td>0.223</td>
+<td>21.0</td>
+</tr>
+<tr>
+<td>PixArt-Σ</td>
+<td>✗</td>
+<td>✗</td>
+<td>−1.226</td>
+<td>0.762</td>
+<td>9.1</td>
+</tr>
+<tr>
+<td>PixArt-Σ</td>
+<td>✗</td>
+<td>✓</td>
+<td>−0.902</td>
+<td>0.763</td>
+<td>9.9</td>
+</tr>
+<tr>
+<td>PixArt-Σ</td>
+<td>✓</td>
+<td>✗</td>
+<td>0.858</td>
+<td>0.356</td>
+<td>17.0</td>
+</tr>
+<tr>
+<td>PixArt-Σ</td>
+<td>✓</td>
+<td>✓</td>
+<td>0.878</td>
+<td>0.323</td>
+<td>17.6</td>
+</tr>
+</tbody></table>
+<p>小模型 PixArt-Σ 对量化更敏感：没有低秩分支时 INT4 直接失效（ImageReward 为负），只加 GPTQ 也救不回来；加上低秩分支后 PSNR 从 9.1 升到 17.0，再加 GPTQ 到 17.6。FLUX.1-dev 对量化更宽容，低秩分支仍能把 LPIPS 从 0.297 降到 0.223（两者都用了 GPTQ）。</p>
+<ul>
+<li><strong>秩：</strong> r 从 16 增加到 64，画质明显改善，参数量和延迟也随之增加，论文取 r &#x3D; 32 作为折中（附录 E.5）。</li>
+<li><strong>位宽：</strong> 按 LPIPS 计，SVDQuant 的 4 bit 相当于朴素量化的 7 bit（PixArt-Σ）和 6 bit（FLUX.1-schnell）。3 bit 仍能出图，但 LPIPS 升到约 0.5~0.7（读自论文图 19）；W2A4 或 W4A2 则无法生成图像，论文认为这种接近三值的量化需要量化感知训练（附录 E.6）。</li>
+</ul>
+<h1 id="局限与适用边界"><a href="#局限与适用边界" class="headerlink" title="局限与适用边界"></a>局限与适用边界</h1><ul>
+<li><strong>加速依赖特定硬件和 kernel：</strong> 论文只在 RTX 4090（INT4）和 RTX 5090（NVFP4）上测了速度，加速来自 4-bit Tensor Core 和 Nunchaku 的定制 kernel。其他 GPU 或推理框架上的效果需要自己实测。</li>
+<li><strong>并非所有计算都是 4 bit：</strong> 低秩分支是 16 bit，FLUX.1 的 adaLN 线性层和其他模型的 cross-attention K &#x2F; V 投影也保留 16 bit。</li>
+<li><strong>输出与原模型有差异：</strong> W4A4 在 MJHQ 和 sDCI 上的 LPIPS 在 0.177<del>0.352 之间，PSNR 在 16.2</del>21.8 dB 之间。FID、ImageReward 这类分布级指标接近原模型，但同一 prompt 和随机种子下，单张图的细节会不同。需要与原模型逐张一致的场景应先实测。</li>
+<li><strong>低秩分支的收益因模型而异：</strong> 它对 PixArt-Σ 这类小模型是决定性的；但 FLUX.1-dev 用 NVFP4 时，只用 GPTQ 的结果已经和加上低秩分支相当（PSNR 21.5 vs 21.4，附录表 3）。</li>
+<li><strong>4 bit 接近训练后量化的下限：</strong> 3 bit 质量明显下降，2 bit 无法生成。</li>
+<li><strong>评测只覆盖文生图：</strong> 论文没有评测视频生成等其他任务。</li>
+</ul>
+<blockquote>
+<p><strong>引用数字时以 v4 的表格为准。</strong> 正文个别表述与 v4 表格对不上：正文称 FLUX.1-dev 的 ImageReward 超过 BF16，但表 1 中 SVDQuant 为 0.935（INT4）和 0.937（NVFP4），低于 BF16 的 0.953，超过 BF16 的其实是 FLUX.1-schnell；附录 E.3 称 NVFP4 + SVDQuant 在 FLUX.1-dev 上 PSNR 达到 21.5，但表 3 中 21.5 对应的是不带低秩分支、只用 GPTQ 的配置。</p>
+</blockquote>
+<h1 id="SVDQuant-与-ZeroQuant-V2：相似的低秩思路，不同的量化路径"><a href="#SVDQuant-与-ZeroQuant-V2：相似的低秩思路，不同的量化路径" class="headerlink" title="SVDQuant 与 ZeroQuant-V2：相似的低秩思路，不同的量化路径"></a>SVDQuant 与 ZeroQuant-V2：相似的低秩思路，不同的量化路径</h1><p>两篇工作都把低秩结构用于缓解低比特量化造成的质量损失，但问题设定和低秩分支的职责不同。ZeroQuant-V2（<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2303.08302">论文</a>）研究 OPT、BLOOM 等大语言模型的训练后量化，并提出 LoRC；SVDQuant（<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2411.05007">论文</a>）面向 FLUX.1、PixArt-Σ 等扩散模型，目标是在 W4A4 下同时压缩权重和激活并实现实际加速。</p>
+<h2 id="共同点：用低秩结构弥补量化损失"><a href="#共同点：用低秩结构弥补量化损失" class="headerlink" title="共同点：用低秩结构弥补量化损失"></a>共同点：用低秩结构弥补量化损失</h2><ul>
+<li>都将矩阵表示拆成低秩成分与其余部分，利用模型权重或误差中的结构性冗余，在有限参数开销下改善量化后的模型质量。</li>
+<li>两者都与 PTQ 和细粒度量化结合；低秩维度、量化位宽和分组大小需要根据模型与精度目标选择。</li>
+<li>相似的是低秩分解这一工具，核心优化对象并不相同：一个拟合量化残差，一个重构适合低比特计算的权重表示。</li>
+</ul>
+<h2 id="关键差异"><a href="#关键差异" class="headerlink" title="关键差异"></a>关键差异</h2><table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>ZeroQuant-V2 &#x2F; LoRC</th>
+<th>SVDQuant</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>目标模型</td>
+<td>大语言模型，论文重点评估 OPT 与 BLOOM（125M–176B）</td>
+<td>扩散模型，覆盖 DiT 与 UNet，例如 FLUX.1、PixArt-Σ、SDXL</td>
+</tr>
+<tr>
+<td>主要问题</td>
+<td>系统分析 PTQ 对权重、激活及联合量化的敏感度，改善 INT4 等低比特下的语言模型质量</td>
+<td>解决扩散模型 W4A4 中权重与激活离群值造成的误差，并让低比特矩阵计算获得实际推理收益</td>
+</tr>
+<tr>
+<td>低秩分支表示什么</td>
+<td>先量化得到 Ŵ，令 E &#x3D; W − Ŵ，再用低秩矩阵近似 E；补偿项加回量化权重</td>
+<td>先平滑，将激活离群值迁移到权重；对平滑后的权重做 SVD，将主要成分保留在 16-bit 低秩支路，把残差量化到 4 bit</td>
+</tr>
+<tr>
+<td>低秩分支的作用</td>
+<td>作为量化后的误差补偿，尽量恢复 FP16 模型质量</td>
+<td>在量化前重组权重，把难量化的主成分从 4-bit 残差中分离出来，使激活与残差更适合 W4A4</td>
+</tr>
+<tr>
+<td>系统实现重点</td>
+<td>论文重点在 PTQ 方法、量化粒度及质量与模型大小的系统评估</td>
+<td>Nunchaku 融合低秩投影、量化和 4-bit GEMM，降低低秩支路额外访存与 kernel 开销</td>
+</tr>
+</tbody></table>
+<h2 id="如何理解两者的关系"><a href="#如何理解两者的关系" class="headerlink" title="如何理解两者的关系"></a>如何理解两者的关系</h2><p>可以把 LoRC 理解为”量化之后，用低秩支路补上权重误差”；把 SVDQuant 理解为”量化之前，先把权重中最重要、最难量化的低秩成分分流出去，再量化剩余部分”。两者都使用 SVD &#x2F; 低秩因子，但 SVDQuant 的低秩分支不等同于 LoRC 的误差矩阵拟合。SVDQuant 论文也指出，在其扩散模型设置中，量化误差的奇异值分布较平，直接照搬 LoRC 式误差补偿效果有限，因此选择平滑后分解权重主成分的路径。</p>
+<p>两篇论文的任务、模型、评价指标和推理系统不同，不应拿各自的 PPL、图像质量指标或加速倍数直接作优劣排名。它们提供的是互补经验：LLM PTQ 可从模型敏感度、PTQ 优化和误差补偿角度设计；扩散模型 W4A4 则还需处理激活离群值，并把低秩支路与低比特 kernel 协同实现。</p>
+<h1 id="代码与资源"><a href="#代码与资源" class="headerlink" title="代码与资源"></a>代码与资源</h1><ul>
+<li><a target="_blank" rel="noopener" href="https://github.com/nunchux-ai/nunchaku">Nunchaku</a>：推理引擎，提供预量化模型（Hugging Face、ModelScope）、Python 接口、Gradio 演示和 ComfyUI 插件 <a target="_blank" rel="noopener" href="https://github.com/nunchux-ai/ComfyUI-nunchaku">ComfyUI-nunchaku</a>，文档见 <a target="_blank" rel="noopener" href="https://nunchaku.tech/docs/nunchaku/">nunchaku.tech</a>。</li>
+<li><a target="_blank" rel="noopener" href="https://github.com/nunchux-ai/deepcompressor">DeepCompressor</a>：量化库，用于把自己的模型量化为 SVDQuant 格式。</li>
+<li>两个仓库已从 mit-han-lab 迁到 nunchux-ai 组织，论文里的旧链接会自动跳转。截至 2026-10-30，Nunchaku 最新 release 是 2026-01-25 的 v1.2.1。论文发表后，它又陆续支持了 Qwen-Image-Edit-2509、Z-Image-Turbo 等模型，v1.2.0 起支持 20 系 GPU 的 INT4。</li>
+<li>延伸阅读：<a target="_blank" rel="noopener" href="https://hanlab.mit.edu/blog/svdquant">MIT HAN Lab 官方博客</a>（含方法动画）、<a target="_blank" rel="noopener" href="https://arxiv.org/html/2411.05007v4">论文 HTML 版（v4）</a>。</li>
+</ul>
+<p>文中图片均引自论文 arXiv 2411.05007v4；表格数字摘自论文表 1、表 3、表 4 和图 8。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/" class="print-no-link">#量化论文</a>
+      
+        <a href="/tags/W4A4/" class="print-no-link">#W4A4</a>
+      
+        <a href="/tags/%E6%89%A9%E6%95%A3%E6%A8%A1%E5%9E%8B/" class="print-no-link">#扩散模型</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit</div>
+      <div>https://jilei-hou.github.io/2026/11/07/SVDQuant/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>Jilei Hou</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/11/07/KIVI/" title="KIVI：免调优的 2bit KV Cache 量化">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">KIVI：免调优的 2bit KV Cache 量化</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/11/07/HQQ/" title="HQQ：面向大模型的半二次量化">
+                        <span class="hidden-mobile">HQQ：面向大模型的半二次量化</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

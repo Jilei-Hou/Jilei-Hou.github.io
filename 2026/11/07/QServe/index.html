@@ -1,0 +1,1330 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="Jilei Hou">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="本文面向关注大模型推理部署与量化的算法、系统工程师和研究者，介绍 MIT HAN Lab 等团队发表于 MLSys 2025 的论文 QServe（arXiv:2405.04532）：它要解决什么问题、核心方法是什么、实测效果如何，以及结论的适用边界。内容依据论文 v3（2025-05-01）整理。 记号约定：WxAyKVz 表示权重 x bit、激活 y bit、KV Cache z bit；p">
+<meta property="og:type" content="article">
+<meta property="og:title" content="QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务">
+<meta property="og:url" content="https://jilei-hou.github.io/2026/11/07/QServe/index.html">
+<meta property="og:site_name" content="455のblog">
+<meta property="og:description" content="本文面向关注大模型推理部署与量化的算法、系统工程师和研究者，介绍 MIT HAN Lab 等团队发表于 MLSys 2025 的论文 QServe（arXiv:2405.04532）：它要解决什么问题、核心方法是什么、实测效果如何，以及结论的适用边界。内容依据论文 v3（2025-05-01）整理。 记号约定：WxAyKVz 表示权重 x bit、激活 y bit、KV Cache z bit；p">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://jilei-hou.github.io/img/QServe/fig1.png">
+<meta property="og:image" content="https://jilei-hou.github.io/img/QServe/fig5.png">
+<meta property="og:image" content="https://jilei-hou.github.io/img/QServe/pipeline.jpg">
+<meta property="og:image" content="https://jilei-hou.github.io/img/QServe/fig7.png">
+<meta property="article:published_time" content="2026-11-07T11:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-22T10:30:43.825Z">
+<meta property="article:author" content="Jilei Hou">
+<meta property="article:tag" content="量化论文">
+<meta property="article:tag" content="LLM推理">
+<meta property="article:tag" content="W4A8">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://jilei-hou.github.io/img/QServe/fig1.png">
+  
+  
+  
+  <title>QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务 - 455のblog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/KaTeX/0.16.2/katex.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jilei-hou.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 6.2.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>455のblog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-07 19:30" pubdate>
+          2026年11月7日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          12k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          102 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>本文面向关注大模型推理部署与量化的算法、系统工程师和研究者，介绍 MIT HAN Lab 等团队发表于 MLSys 2025 的论文 QServe（<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2405.04532">arXiv:2405.04532</a>）：它要解决什么问题、核心方法是什么、实测效果如何，以及结论的适用边界。内容依据论文 v3（2025-05-01）整理。</p>
+<p>记号约定：WxAyKVz 表示权重 x bit、激活 y bit、KV Cache z bit；per-channel 指每个输出通道共享一组量化参数，per-group 指在通道内每 g 个元素再分一组（本文 g&#x3D;128，记作 g128）。</p>
+<blockquote>
+<p><strong>一句话总结：</strong> 低比特量化在 GPU 上能否提速，关键不在 bit 数，而在吞吐低得多的 CUDA Core 上要做多少额外运算。QServe 选择 W4A8KV4，通过算法与系统协同设计，让所有 GEMM 都跑在 INT8 Tensor Core 上，并把反量化开销压到最低。</p>
+<ul>
+<li><strong>问题：</strong> 现有 INT4 方案只能加速小 batch 的端侧推理；在云端大 batch 服务中，权重或部分和的反量化会带来 20%–90% 的运行时开销。</li>
+<li><strong>方法：</strong> QoQ 量化算法（渐进式分组量化、SmoothAttention 等）负责保精度；QServe 推理系统（计算感知权重重排、寄存器级并行反量化、访存受限的 KV4 Attention）负责把理论收益变成实测加速。</li>
+<li><strong>效果：</strong> 与 TensorRT-LLM 相比，最大吞吐在 A100 上提升 1.2–2.4 倍，在 L40S 上提升 1.5–3.5 倍；34B 及以下的 6 个模型在 L40S 上跑 QServe，吞吐都高于 A100 上的 TensorRT-LLM，论文据此估算服务成本可降低约 3 倍。</li>
+</ul>
+</blockquote>
+<h1 id="核心思路：瓶颈在-CUDA-Core"><a href="#核心思路：瓶颈在-CUDA-Core" class="headerlink" title="核心思路：瓶颈在 CUDA Core"></a>核心思路：瓶颈在 CUDA Core</h1><p>论文的核心洞察是：GPU 上 LLM 服务的效率，很大程度受限于 CUDA Core 上的低吞吐运算。以 A100 为例，FP32 CUDA Core 的峰值算力只有 INT4 Tensor Core 的约 2%，一次 CUDA Core 运算的代价相当于 50 次 INT4 Tensor Core 运算。所以 bit 数降得越低并不意味着越快，真正要优化的是 GEMM 主循环和 Attention 中落在 CUDA Core 上的反量化、地址计算等操作。</p>
+<p><img src="/../img/QServe/fig1.png" srcset="/img/loading.gif" lazyload alt="论文图 1：左为 QoQ 算法与 QServe 系统的关键技术；中为 L40S 上的 QServe 与 A100 上的 TensorRT-LLM 吞吐对比；右为 A100 roofline，W4A8 在不同计算强度下兼具 W4A16 与 W8A8 的优势（图源：QServe 项目主页）"></p>
+<p>围绕这一洞察，QServe 在算法和系统两侧做了成对的设计：</p>
+<table>
+<thead>
+<tr>
+<th>要解决的问题</th>
+<th>算法侧（QoQ）</th>
+<th>系统侧（QServe）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>W4A8 GEMM 主循环中的权重反量化开销</td>
+<td>渐进式分组量化：先逐通道量化到 INT8，再逐组量化到 UINT4，并用保护范围 [-119, 119] 保证还原结果不越界</td>
+<td>“先乘后减”的计算顺序配合寄存器级并行；计算感知权重重排，减少地址计算并支持 128-bit 访存</td>
+</tr>
+<tr>
+<td>KV Cache 压到 4 bit 后的精度损失</td>
+<td>SmoothAttention：把 Key 离群通道的量化难度转移到不量化的 Query 上</td>
+<td>按 head 动态量化 KV，scale 和 zero 随量化后的 KV 一起存进分页缓存</td>
+</tr>
+<tr>
+<td>KV4 Attention 在 A100 上变成计算受限</td>
+<td>—</td>
+<td>FP32 运算改为 FP16、用位运算技巧减少反量化指令、预取量化参数，让 Attention 回到访存受限区间</td>
+</tr>
+<tr>
+<td>激活离群值导致的 W4A8 精度下降</td>
+<td>输入模块旋转、输出模块平滑、激活感知通道重排、权重裁剪</td>
+<td>旋转和平滑矩阵融合进前序层权重，推理时不增加额外算子</td>
+</tr>
+</tbody></table>
+<h1 id="背景：INT4-为什么在云端服务里没有更快"><a href="#背景：INT4-为什么在云端服务里没有更快" class="headerlink" title="背景：INT4 为什么在云端服务里没有更快"></a>背景：INT4 为什么在云端服务里没有更快</h1><h2 id="主流整数量化方案的取舍"><a href="#主流整数量化方案的取舍" class="headerlink" title="主流整数量化方案的取舍"></a>主流整数量化方案的取舍</h2><p>论文把当时的整数量化方案分为三类，并论证 W4A8KV4 是更好的折中：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>代表方法</th>
+<th>精度</th>
+<th>GEMM 计算单元</th>
+<th>大 batch 云端服务中的问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>W8A8（per-channel 权重 + per-token 激活）</td>
+<td>SmoothQuant、TensorRT-LLM</td>
+<td>接近无损</td>
+<td>INT8 Tensor Core</td>
+<td>权重仍是 8 bit，小 batch 时受权重访存限制，显存占用大</td>
+</tr>
+<tr>
+<td>W4A16（per-group）</td>
+<td>AWQ、GPTQ</td>
+<td>接近无损</td>
+<td>FP16 Tensor Core</td>
+<td>主循环内要把 INT4 权重转成 FP16；大 batch 进入计算受限区间后用不上 INT8 算力</td>
+</tr>
+<tr>
+<td>W4A4（per-group）</td>
+<td>Atom、QuaRot</td>
+<td>下降明显</td>
+<td>INT4 Tensor Core</td>
+<td>主循环内要把 INT32 部分和转成 FP32 再累加，CUDA Core 开销大；实测吞吐反而低于 TensorRT-LLM 的 W8A8 和 W4A16</td>
+</tr>
+<tr>
+<td>W4A8KV4（本文）</td>
+<td>QoQ + QServe</td>
+<td>略低于 W4A16，明显好于 W4A4</td>
+<td>INT8 Tensor Core</td>
+<td>需要解决 4 bit 权重的在线反量化开销和 KV4 的精度损失，这正是本文的工作</td>
+</tr>
+</tbody></table>
+<h2 id="瓶颈：GEMM-主循环里的-CUDA-Core-运算"><a href="#瓶颈：GEMM-主循环里的-CUDA-Core-运算" class="headerlink" title="瓶颈：GEMM 主循环里的 CUDA Core 运算"></a>瓶颈：GEMM 主循环里的 CUDA Core 运算</h2><p>GPU 上的 GEMM 通常采用 output-stationary 数据流：每个线程块负责一个输出 tile，沿归约维度 k 顺序迭代，这个循环称为主循环（main loop）。LLM 服务中 k 很大，主循环往往超过 100 次迭代，主导了 kernel 耗时。</p>
+<ul>
+<li>FP16 和 W8A8 GEMM 的主循环只有 Tensor Core 运算，缩放等操作都放在收尾的 epilogue 中，因此很快。</li>
+<li>W4A16 要在主循环中把 INT4 权重转成 FP16，这些转换跑在 CUDA Core 上。</li>
+<li>W4A4 为了保精度必须 per-group 量化（QuaRot 报告改成 per-channel 后困惑度上升约 0.2），INT4 Tensor Core 产出的 INT32 部分和要在主循环中逐组转成 FP32 再累加。反量化一个部分和的代价相当于 50 次 Tensor Core MAC；同时维护 INT32 和 FP32 两套部分和寄存器，还会减少同时驻留的 warp 数，削弱延迟隐藏能力。Atom 在 A100 上跑 Llama-2-7B，吞吐比 TensorRT-LLM 的 W4A16 和 W8A8 低 20%–25%。</li>
+</ul>
+<p><img src="/../img/QServe/fig5.png" srcset="/img/loading.gif" lazyload alt="论文图 5：四种量化 GEMM 的主循环对比。(a) TensorRT-LLM W8A8 主循环只有 Tensor Core 运算；(b) Atom W4A4 和 (c) TensorRT-LLM W4A16 都要在主循环中用 CUDA Core 做反量化；(d) QServe W4A8 借助两级渐进量化和寄存器级并行压低主循环开销"></p>
+<h2 id="为什么是-W4A8KV4"><a href="#为什么是-W4A8KV4" class="headerlink" title="为什么是 W4A8KV4"></a>为什么是 W4A8KV4</h2><p>论文用 A100 的 roofline 模型分析精度选择（A100 的 FP16 &#x2F; INT8 &#x2F; INT4 Tensor Core 峰值为 312 &#x2F; 624 &#x2F; 1248 TOPS，显存带宽 2 TB&#x2F;s）。在输入 1024、输出 512 token 的典型对话中，decode 阶段耗时约为 prefill 的 6 倍，GEMM 和 Attention 占了绝大部分时间，因此分析聚焦 decode 阶段。</p>
+<ul>
+<li><strong>GEMM 选 W4A8：</strong> decode 阶段 m×n×k GEMM 的计算强度约等于 batch 大小 m。m &lt; 78 时处于访存受限区间，权重更小的 W4A16 更快；m &gt; 78 时进入计算受限区间，INT8 Tensor Core 更快的 W8A8 胜出。只要所有计算都能跑在 INT8 Tensor Core 上，W4A8 在任意 batch 下都能同时拿到两者的优势。</li>
+<li><strong>Attention 选 KV4：</strong> decode 阶段的 Attention 是一串 batched GEMV，计算强度恒为 1 MAC&#x2F;元素，访存主要是读 KV Cache。KV4 相当于把有效带宽翻倍，理论峰值是 KV8 的 2 倍；batch&#x3D;64 时 Attention 占端到端耗时一半以上，收益可观。</li>
+<li><strong>不选 W4A4：</strong> INT4 Tensor Core 理论上在 m &gt; 78 时更快，但上述主循环开销让这部分收益在 Ampere、Hopper 架构上无法兑现，精度下降也更明显。</li>
+</ul>
+<h1 id="QoQ：在-W4A8KV4-下保住精度"><a href="#QoQ：在-W4A8KV4-下保住精度" class="headerlink" title="QoQ：在 W4A8KV4 下保住精度"></a>QoQ：在 W4A8KV4 下保住精度</h1><h2 id="渐进式分组量化"><a href="#渐进式分组量化" class="headerlink" title="渐进式分组量化"></a>渐进式分组量化</h2><p>分组量化能提升低比特精度，但如果 group scale 是浮点数，反量化开销会把收益吃掉。QoQ 把权重分两级量化，保证在线还原出来的是 INT8 整数，这样所有 GEMM 都能像 W8A8 一样跑在 INT8 Tensor Core 上：</p>
+<ol>
+<li>第一级：逐通道对称 INT8 量化，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi mathvariant="bold">W</mi><mo>^</mo></mover><mo>=</mo><msubsup><mi mathvariant="bold">Q</mi><mrow><mi>s</mi><mn>8</mn></mrow><mrow><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo></mrow></msubsup><mo>⋅</mo><msubsup><mi mathvariant="bold">s</mi><mrow><mi>f</mi><mi>p</mi><mn>16</mn></mrow><mrow><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo></mrow></msubsup></mrow><annotation encoding="application/x-tex">\hat{\mathbf{W}}=\mathbf{Q}^{(0)}_{s8}\cdot\mathbf{s}^{(0)}_{fp16}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9495em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9495em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathbf" style="margin-right:0.016em;">W</span></span><span style="top:-3.2551em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.3111em;vertical-align:-0.2663em;"></span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4337em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span><span class="mord mtight">8</span></span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mtight">0</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2663em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.4822em;vertical-align:-0.4374em;"></span><span class="mord"><span class="mord mathbf">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.3987em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.1076em;">f</span><span class="mord mathnormal mtight">p</span><span class="mord mtight">16</span></span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mtight">0</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4374em;"><span></span></span></span></span></span></span></span></span></span>，scale 为 FP16。</li>
+<li>第二级：对 INT8 中间结果做逐组（g&#x3D;128）非对称 UINT4 量化，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi mathvariant="bold">Q</mi><mrow><mi>s</mi><mn>8</mn></mrow><mrow><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo></mrow></msubsup><mo>=</mo><mo stretchy="false">(</mo><msub><mi mathvariant="bold">Q</mi><mrow><mi>u</mi><mn>4</mn></mrow></msub><mo>−</mo><msub><mi mathvariant="bold">z</mi><mrow><mi>u</mi><mn>4</mn></mrow></msub><mo stretchy="false">)</mo><mo>⋅</mo><msubsup><mi mathvariant="bold">s</mi><mrow><mi>u</mi><mn>8</mn></mrow><mrow><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow></msubsup></mrow><annotation encoding="application/x-tex">\mathbf{Q}^{(0)}_{s8}=(\mathbf{Q}_{u4}-\mathbf{z}_{u4})\cdot\mathbf{s}^{(1)}_{u8}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.3111em;vertical-align:-0.2663em;"></span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4337em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span><span class="mord mtight">8</span></span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mtight">0</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2663em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">u</span><span class="mord mtight">4</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">u</span><span class="mord mtight">4</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.3111em;vertical-align:-0.2663em;"></span><span class="mord"><span class="mord mathbf">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4337em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">u</span><span class="mord mtight">8</span></span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mtight">1</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2663em;"><span></span></span></span></span></span></span></span></span></span>，scale 为 UINT8，zero 为 UINT4。</li>
+<li>推理时：先用整数运算把 UINT4 还原成 INT8，再与 INT8 激活做 GEMM，第一级 scale 在 epilogue 中统一乘上。</li>
+</ol>
+<p><img src="/../img/QServe/pipeline.jpg" srcset="/img/loading.gif" lazyload alt="QoQ 的渐进式分组量化：两级量化后的在线还原流程"></p>
+<p><strong>保护范围。</strong> 如果第一级直接用 [-127, 127]，第二级还原后可能越界。论文的例子：一组 INT8 权重落在 [-113, 120]，4 bit 量化得到 scale&#x3D;16、zero&#x3D;7，120 被量化为 15，还原后变成 (15-7)×16&#x3D;128，超出 INT8 上限。打开饱和截断可以避免越界，但会让吞吐下降最多 67%。QoQ 把第一级的量化范围收缩到 [-119, 119]，从数学上保证第二级还原不溢出，这也是后文寄存器级并行能够成立的前提。</p>
+<p><strong>与已有两级量化的区别。</strong> VSQuant 和 QLoRA 的 DoubleQuant 也有两级 scale，但它们是对浮点 group scale 再做量化，目的是节省存储，计算时仍要还原成浮点，限制了峰值吞吐。DGQ 能映射到 INT8 Tensor Core，但反量化是单独的 kernel，W4A8 GEMM 端到端反而比 cuBLAS 的 W8A8 GEMM 还慢。QServe 把反量化融合进 GEMM kernel，per-group W4A8 GEMM 比 cuBLAS W8A8 GEMM 快 1.5 倍。</p>
+<h2 id="SmoothAttention：解决-KV4-的精度损失【无关kernel实现】"><a href="#SmoothAttention：解决-KV4-的精度损失【无关kernel实现】" class="headerlink" title="SmoothAttention：解决 KV4 的精度损失【无关kernel实现】"></a>SmoothAttention：解决 KV4 的精度损失【无关kernel实现】</h2><p>直接把 KV Cache 压到 4 bit 会明显掉点。论文观察到：Value 没有明显的离群值，而 Key 在每个 head 中都有固定的离群通道，幅值约为其他值的 10 倍。KV8 尚能容忍，KV4 的量化级数太少就扛不住了。</p>
+<p><img src="/../img/QServe/fig7.png" srcset="/img/loading.gif" lazyload alt="论文图 7：第 24 层 RoPE 之后的 Key 存在固定离群通道（左），经过 SmoothAttention 后明显平滑（中）；Value 本身没有明显离群值（右）"></p>
+<p>受 SmoothQuant 启发，SmoothAttention 用逐通道因子缩小 Key 的离群通道，同时等比放大对应的 Query：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Z</mi><mo>=</mo><mo stretchy="false">(</mo><mi mathvariant="bold">Q</mi><mi mathvariant="bold">Λ</mi><mo stretchy="false">)</mo><mo>⋅</mo><mo stretchy="false">(</mo><mi mathvariant="bold">K</mi><msup><mi mathvariant="bold">Λ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mo stretchy="false">)</mo><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">\mathbf{Z}=(\mathbf{Q}\mathbf{\Lambda})\cdot(\mathbf{K}\mathbf{\Lambda}^{-1})^{T}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6861em;"></span><span class="mord mathbf">Z</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathbf">QΛ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0913em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathbf">K</span><span class="mord"><span class="mord mathbf">Λ</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8413em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">T</span></span></span></span></span></span></span></span></span></span></span></span>，其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi mathvariant="normal">∣</mi><msub><mi mathvariant="bold">K</mi><mi>i</mi></msub><mi mathvariant="normal">∣</mi><msup><mo stretchy="false">)</mo><mi>α</mi></msup></mrow><annotation encoding="application/x-tex">\lambda_i=\max(|\mathbf{K}_i|)^{\alpha}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">∣</span><span class="mord"><span class="mord mathbf">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0037em;">α</span></span></span></span></span></span></span></span></span></span></span></span>，实践中 α&#x3D;0.5 即可。与 SmoothQuant 不同，Query 本来就不量化，所以不需要在两侧之间搜索迁移强度。</p>
+<p>为了做到零开销，缩放因子要融合进 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">W</mi><mi>Q</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf{W}_Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9722em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathbf" style="margin-right:0.016em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">Q</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> 和 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">W</mi><mi>K</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf{W}_K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf" style="margin-right:0.016em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">K</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，难点在于 RoPE：被量化、存进 KV Cache 的是 RoPE 之后的 Key，而融合进权重的缩放发生在 RoPE 之前。两者等价的前提是缩放与 RoPE 可交换，论文因此约束 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><msub><mi>λ</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow></msub></mrow><annotation encoding="application/x-tex">\lambda_i=\lambda_{i+D/2}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0496em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span></span></span></span>，D 是每个注意力头的维度，也就是 head_dim。如果不加这个约束，缩放只能放在 RoPE 之后，推理时就要多做一次逐元素乘法。这个约束可以分三步理解：</p>
+<ol>
+<li><strong>等价条件：</strong> 记位置 m 处的 RoPE 为正交矩阵 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>m</mi></msub></mrow><annotation encoding="application/x-tex">R_m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。融合后实际算出的是 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi mathvariant="bold">q</mi><mi mathvariant="bold">Λ</mi><mo stretchy="false">)</mo><msub><mi>R</mi><mi>m</mi></msub></mrow><annotation encoding="application/x-tex">(\mathbf{q}\mathbf{\Lambda})R_m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathbf">qΛ</span><span class="mclose">)</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，期望的是 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi mathvariant="bold">q</mi><msub><mi>R</mi><mi>m</mi></msub><mo stretchy="false">)</mo><mi mathvariant="bold">Λ</mi></mrow><annotation encoding="application/x-tex">(\mathbf{q}R_m)\mathbf{\Lambda}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathbf">q</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord mathbf">Λ</span></span></span></span>，两者相等要求对所有位置都有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Λ</mi><msub><mi>R</mi><mi>m</mi></msub><mo>=</mo><msub><mi>R</mi><mi>m</mi></msub><mi mathvariant="bold">Λ</mi></mrow><annotation encoding="application/x-tex">\mathbf{\Lambda}R_m=R_m\mathbf{\Lambda}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord mathbf">Λ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord mathbf">Λ</span></span></span></span>（Key 侧的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi mathvariant="bold">Λ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\mathbf{\Lambda}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathbf">Λ</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span> 同理）。满足时，Query 的放大与 Key 的缩小正好抵消，注意力分数不变。</li>
+<li><strong>RoPE 的结构：</strong> RoPE 把每个 head 内的通道两两配对，每对做一次随位置变化的二维旋转。在 HuggingFace 的 LLaMA 实现（rotate_half）中，第 i 和第 i+D&#x2F;2 通道成对：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>x</mi><mi>i</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msubsup><mo>=</mo><msub><mi>x</mi><mi>i</mi></msub><mi>cos</mi><mo>⁡</mo><mi>m</mi><msub><mi>θ</mi><mi>i</mi></msub><mo>−</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow></msub><mi>sin</mi><mo>⁡</mo><mi>m</mi><msub><mi>θ</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">x&#x27;_i=x_i\cos m\theta_i-x_{i+D/2}\sin m\theta_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0106em;vertical-align:-0.2587em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-2.4413em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2587em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">cos</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0496em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">sin</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msubsup><mo>=</mo><msub><mi>x</mi><mi>i</mi></msub><mi>sin</mi><mo>⁡</mo><mi>m</mi><msub><mi>θ</mi><mi>i</mi></msub><mo>+</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow></msub><mi>cos</mi><mo>⁡</mo><mi>m</mi><msub><mi>θ</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">x&#x27;_{i+D/2}=x_i\sin m\theta_i+x_{i+D/2}\cos m\theta_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.2489em;vertical-align:-0.497em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-2.378em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.497em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">sin</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0496em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">cos</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。所以 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>m</mi></msub></mrow><annotation encoding="application/x-tex">R_m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 由 D&#x2F;2 个 2×2 旋转块组成，只需逐块检查。</li>
+<li><strong>可交换的条件：</strong> 对一个 2×2 旋转块，左乘和右乘 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">(</mo><mi>a</mi><mo separator="true">,</mo><mi>b</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{diag}(a,b)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">diag</span></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span></span></span></span> 两种顺序的结果，非对角元相差 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>a</mi><mo>−</mo><mi>b</mi><mo stretchy="false">)</mo><mi>sin</mi><mo>⁡</mo><mi>m</mi><msub><mi>θ</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">(a-b)\sin m\theta_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">sin</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，它不会对所有位置都为 0，因此必须 a&#x3D;b。直观地看，同一对通道用同一个因子缩放只改变向量长度，和只改变方向的旋转互不影响；因子不同相当于把圆拉成椭圆，先拉伸再旋转和先旋转再拉伸的结果不一样。</li>
+</ol>
+<p>共享的因子取这一对中较大的一个：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><msub><mi>λ</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow></msub><mo>=</mo><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>max</mi><mo>⁡</mo><mi mathvariant="normal">∣</mi><msub><mi mathvariant="bold">K</mi><mi>i</mi></msub><mi mathvariant="normal">∣</mi><mo separator="true">,</mo><mi>max</mi><mo>⁡</mo><mi mathvariant="normal">∣</mi><msub><mi mathvariant="bold">K</mi><mrow><mi>i</mi><mo>+</mo><mi>D</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow></msub><mi mathvariant="normal">∣</mi><msup><mo stretchy="false">)</mo><mi>α</mi></msup></mrow><annotation encoding="application/x-tex">\lambda_i=\lambda_{i+D/2}=\max(\max|\mathbf{K}_i|,\max|\mathbf{K}_{i+D/2}|)^{\alpha}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0496em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1052em;vertical-align:-0.3552em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mop">max</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mord"><span class="mord mathbf">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mord"><span class="mord mathbf">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.0278em;">D</span><span class="mord mtight">/2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mord">∣</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0037em;">α</span></span></span></span></span></span></span></span></span></span></span></span>。RoPE 不改变一对通道的模长，只改变它在两个通道间的分配，离群值会随位置在这两个通道之间转移，按这一对的最大值定因子能同时覆盖两者。另外，配对方式取决于 RoPE 的实现：原版 RoFormer 和 Meta 官方 LLaMA 代码是相邻通道 (2j, 2j+1) 配对，约束相应变为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mrow><mn>2</mn><mi>j</mi></mrow></msub><mo>=</mo><msub><mi>λ</mi><mrow><mn>2</mn><mi>j</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">\lambda_{2j}=\lambda_{2j+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9805em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.9805em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">λ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span>。</p>
+<h2 id="其他通用优化"><a href="#其他通用优化" class="headerlink" title="其他通用优化"></a>其他通用优化</h2><p>这四项都借鉴了已有工作，QoQ 针对 W4A8KV4 做了调整：</p>
+<ul>
+<li><strong>输入模块旋转：</strong> 对 QKV 投影、FFN 第一层等接收 block 输入的模块，用缩放 Hadamard 矩阵旋转输入激活来压制离群通道，旋转矩阵融合进前一层权重（思路来自 <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2404.00456">QuaRot</a> 和 <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2307.13304">QuIP</a>）。</li>
+<li><strong>输出模块平滑：</strong> 对输出投影、FFN 第二层的输入做逐通道平滑，平滑因子吸收进 v_proj、up_proj 的输出通道。思路来自 <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2211.10438">SmoothQuant</a>，但 SmoothQuant 只平滑 block 输入，目的是把激活的量化难度挪给权重；QoQ 的迁移强度 α 要接近 0，平滑因子主要由权重决定，相当于把难度从 4 bit 权重挪回 8 bit 激活。论文实验中，沿用输入模块的迁移强度会让 Llama-2-7B 的困惑度变差最多 0.05。把缩放吸收进 v_proj、up_proj 的做法在 <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2306.00978">AWQ</a> 中已有，论文这里没有引用。</li>
+<li><strong>激活感知通道重排：</strong> 用 max(|X|) 衡量通道重要性，把重要性相近的通道排进同一个量化组。思路结合了 AWQ 和 <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2310.19102">Atom</a>：AWQ 发现权重通道是否重要要看激活幅值，而不是权重本身；Atom 用通道重排把离群通道集中起来，单独用更高精度量化。QoQ 不用混合精度，重排只为让每个量化组内部更均匀，因此只在 per-group 量化下起作用；置换吸收进前一层的输出通道，运行时没有额外开销。</li>
+<li><strong>权重裁剪：</strong> <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2210.17323">GPTQ</a>、Atom、QuaRot、AWQ 都会网格搜索裁剪比例，优化目标是权重自身的量化误差（如 GPTQ）或该层的输出误差（如 AWQ）。QoQ 对多数线性层最小化层输出误差，对 q_proj 和 k_proj 则改为最小化整个 block 的输出误差：这两层的输出还要经过 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">QK^T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0358em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">Q</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8413em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">T</span></span></span></span></span></span></span></span></span></span></span> 和 softmax，只看本层输出误差难以准确衡量影响，AWQ 正是因此直接跳过了这两层的裁剪。</li>
+</ul>
+<h1 id="QServe：把理论收益变成实测加速"><a href="#QServe：把理论收益变成实测加速" class="headerlink" title="QServe：把理论收益变成实测加速"></a>QServe：把理论收益变成实测加速</h1><h2 id="运行时设计"><a href="#运行时设计" class="headerlink" title="运行时设计"></a>运行时设计</h2><ul>
+<li>所有 GEMM 都以 W4A8 为输入、在 INT8 Tensor Core 上计算、输出 FP16；Attention 在 CUDA Core 上以 FP16 计算，每个 LLM block 的输入输出都是 FP16。</li>
+<li>激活量化融合进前面的 LayerNorm 或激活函数 kernel，只有 Attention 输出投影前单独插入一个量化节点。</li>
+<li>沿用 vLLM、TensorRT-LLM 的分页 KV Cache，并支持 in-flight batching。不同的是，为保证 KV4 的精度，QServe 按 head 做动态量化，FP16 的 scale 和 zero 紧跟在每页的量化 KV 后面，可随时更新。</li>
+</ul>
+<h2 id="W4A8-GEMM：压低主循环开销"><a href="#W4A8-GEMM：压低主循环开销" class="headerlink" title="W4A8 GEMM：压低主循环开销"></a>W4A8 GEMM：压低主循环开销</h2><ul>
+<li><strong>计算感知权重重排：</strong> Tensor Core 指令要求每个线程按跨步布局取数。存储与计算类型相同时，ldmatrix 指令能自动完成分发；但 W4A8 的存储是 4 bit、计算是 8 bit，ldmatrix 按字节而不是按元素分发，无法直接使用，只能逐段计算地址，而 A100 上 CUDA Core 的吞吐比 INT8 Tensor Core 低 32 倍。QServe 离线把权重按每个线程实际使用的顺序重排存储，地址计算开销降到与 ldmatrix 相当，同时保证每个线程 128-bit 的连续访存；scale 和 zero 也做同样的重排。</li>
+<li><strong>per-channel 反量化：</strong> 把每 32 个 UINT4 权重重排为 w0、w16、w1、w17……，借助寄存器级并行，只需 3 次逻辑运算就能解包成 UINT8。零点减法改为”先乘后减”：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">O</mi><mo>=</mo><mo stretchy="false">(</mo><msub><mi mathvariant="bold">Q</mi><mi mathvariant="bold">X</mi></msub><msub><mi mathvariant="bold">Q</mi><mi mathvariant="bold">W</mi></msub><mo stretchy="false">)</mo><mo>⊙</mo><mo stretchy="false">(</mo><msub><mi mathvariant="bold">s</mi><mi mathvariant="bold">W</mi></msub><mo>×</mo><msub><mi mathvariant="bold">s</mi><mi mathvariant="bold">X</mi></msub><mo stretchy="false">)</mo><mo>−</mo><msub><mi mathvariant="bold">t</mi><mi mathvariant="bold">X</mi></msub><mo>×</mo><mo stretchy="false">(</mo><msub><mi mathvariant="bold">z</mi><mi mathvariant="bold">W</mi></msub><mo>⊙</mo><msub><mi mathvariant="bold">s</mi><mi mathvariant="bold">W</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathbf{O}=(\mathbf{Q_X}\mathbf{Q_W})\odot(\mathbf{s_W}\times\mathbf{s_X})-\mathbf{t_X}\times(\mathbf{z_W}\odot\mathbf{s_W})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6861em;"></span><span class="mord mathbf">O</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight" style="margin-right:0.016em;">W</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊙</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathbf">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight" style="margin-right:0.016em;">W</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7849em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathbf">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight" style="margin-right:0.016em;">W</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊙</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight" style="margin-right:0.016em;">W</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，第二项和 scale 外积形式相同，可以整体移到 epilogue。其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">t</mi><mi mathvariant="bold">X</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf{t_X}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7849em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3303em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathbf mtight">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 是每个 token 在输入通道上的求和，融合进前一个访存受限的 kernel 中预先算好。</li>
+<li><strong>per-group 反量化：</strong> 零点按组定义，无法移到 epilogue，每个权重还要多一次 INT8 乘法。GPU 有 vadd4 指令，一次 INT32 运算即可完成 4 个 INT8 加法，但没有对应的 4 路 INT8 乘法，只能在 8 bit scale 高位补 0 来模拟，前提是每个乘积都不超出 INT8 范围。”先减后乘”会溢出，”先乘后减”配合保护范围则能保证不溢出，乘法和减法都能吃满寄存器级并行。</li>
+<li><strong>通用优化：</strong> 多级软件流水与异步拷贝、shared memory swizzle 消除 bank conflict、调整线程块划分以提升 L2 复用；token 数较少时把 k 维切片，在 shared memory 中跨 warp 归约。</li>
+</ul>
+<h2 id="KV4-Attention：从计算受限拉回访存受限"><a href="#KV4-Attention：从计算受限拉回访存受限" class="headerlink" title="KV4 Attention：从计算受限拉回访存受限"></a>KV4 Attention：从计算受限拉回访存受限</h2><p>按 roofline，KV4 应该比 KV8 快 2 倍，实际却并非如此。把 TensorRT-LLM 的 KV8 decode Attention kernel 直接换成按 head 动态量化的 KV4，在 L40S 上快了 1.7 倍，在 A100 上反而慢了约 1.2 倍。</p>
+<p>原因仍在 CUDA Core：朴素地反量化一个 INT4 需要掩码、移位、类型转换、浮点乘和减共 5 次 ALU 运算，而 A100 FP32 CUDA Core 的 roofline 拐点只有 9.8 Ops&#x2F;Byte，光反量化就足以让融合后的 Attention kernel 变成计算受限。QServe 从两个方向同时下手：</p>
+<ul>
+<li><strong>推迟拐点：</strong> 把原 kernel 中的 FP32 运算全部换成 FP16，计算上限翻倍。</li>
+<li><strong>降低计算强度：</strong> 借助位运算技巧把反量化降到每元素 2 次运算，并简化控制逻辑、预取 scale 和 zero 以简化地址计算。</li>
+</ul>
+<p>最终在 A100 上比 TensorRT-LLM 的 KV8 kernel 快约 1.5 倍。下表为论文表 1 中 A100 上的 decode Attention 延迟：</p>
+<table>
+<thead>
+<tr>
+<th>序列长度</th>
+<th>KV8（TensorRT-LLM）</th>
+<th>KV4 朴素实现</th>
+<th>KV4（QServe）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>128</td>
+<td>0.09 ms</td>
+<td>0.10 ms（0.87×）</td>
+<td>0.07 ms（1.29×）</td>
+</tr>
+<tr>
+<td>256</td>
+<td>0.14 ms</td>
+<td>0.16 ms（0.86×）</td>
+<td>0.11 ms（1.32×）</td>
+</tr>
+<tr>
+<td>512</td>
+<td>0.23 ms</td>
+<td>0.27 ms（0.87×）</td>
+<td>0.16 ms（1.44×）</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>0.42 ms</td>
+<td>0.48 ms（0.88×）</td>
+<td>0.28 ms（1.49×）</td>
+</tr>
+<tr>
+<td>1536</td>
+<td>0.62 ms</td>
+<td>0.69 ms（0.90×）</td>
+<td>0.41 ms（1.51×）</td>
+</tr>
+</tbody></table>
+<h1 id="实验结果"><a href="#实验结果" class="headerlink" title="实验结果"></a>实验结果</h1><p>实验设置：GPU 为 A100-80G-SXM4 和 L40S-48G；对比 TensorRT-LLM v0.9.0（FP16、W8A8、W4A16）、Atom（W4A4）和 QuaRot（W4A4）；指标是相同显存预算下的最大可达吞吐，输入 1024、输出 512 token。QServe 在 A100 上用 per-channel 权重量化，在 L40S 上用 per-group，因为 L40S 的 CUDA Core 更强，能承担更多反量化开销。Atom 只支持 Llama-2-7B，QuaRot 不支持 GQA，不支持的模型未参与对比。</p>
+<h2 id="吞吐"><a href="#吞吐" class="headerlink" title="吞吐"></a>吞吐</h2><p>下表整理自论文表 4，单位为 tokens&#x2F;s。”TensorRT-LLM 最佳”取其 FP16、W8A8、W4A16 三种配置中吞吐最高者，提升倍数相对该值计算。</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>L40S：TensorRT-LLM 最佳</th>
+<th>L40S：QServe</th>
+<th>L40S 提升</th>
+<th>A100：TensorRT-LLM 最佳</th>
+<th>A100：QServe</th>
+<th>A100 提升</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Llama-3-8B</td>
+<td>2634（W8A8）</td>
+<td>3656</td>
+<td>1.39×</td>
+<td>2503（FP16）</td>
+<td>3005</td>
+<td>1.20×</td>
+</tr>
+<tr>
+<td>Llama-2-7B</td>
+<td>1271（W8A8）</td>
+<td>2394</td>
+<td>1.88×</td>
+<td>2334（W8A8）</td>
+<td>2908</td>
+<td>1.25×</td>
+</tr>
+<tr>
+<td>Mistral-7B</td>
+<td>2569（W8A8）</td>
+<td>3774</td>
+<td>1.47×</td>
+<td>2427（W8A8）</td>
+<td>2970</td>
+<td>1.22×</td>
+</tr>
+<tr>
+<td>Llama-2-13B</td>
+<td>440（W8A8）</td>
+<td>1327</td>
+<td>3.02×</td>
+<td>1277（W8A8）</td>
+<td>1741</td>
+<td>1.36×</td>
+</tr>
+<tr>
+<td>LLaMA-30B</td>
+<td>148（W4A16）</td>
+<td>504</td>
+<td>3.41×</td>
+<td>361（W8A8）</td>
+<td>749</td>
+<td>2.07×</td>
+</tr>
+<tr>
+<td>Yi-34B</td>
+<td>364（W8A8）</td>
+<td>869</td>
+<td>2.39×</td>
+<td>649（W8A8）</td>
+<td>797</td>
+<td>1.23×</td>
+</tr>
+<tr>
+<td>Llama-2-70B</td>
+<td>119（W4A16）</td>
+<td>286</td>
+<td>2.40×</td>
+<td>358（W4A16）</td>
+<td>419</td>
+<td>1.17×</td>
+</tr>
+<tr>
+<td>Qwen1.5-72B</td>
+<td>17（W4A16）</td>
+<td>59</td>
+<td>3.47×</td>
+<td>143（W4A16）</td>
+<td>340</td>
+<td>2.38×</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>L40S 上提升更大（1.47–3.47 倍）：</strong> 4 bit 权重加 4 bit KV Cache 大幅降低了显存占用，48 GB 的 L40S 能容纳与 80 GB A100 上 TensorRT-LLM 相同的 batch。</li>
+<li><strong>便宜的卡跑赢贵的卡：</strong> 34B 及以下的 6 个模型，L40S 上 QServe 的吞吐都高于 A100 上 TensorRT-LLM 的最佳配置。</li>
+<li><strong>对比 W4A4 系统：</strong> A100 上 QServe 的吞吐是 Atom、QuaRot 的 2.5–2.9 倍；L40S 上，即便 QServe 的精度更高，Llama-2-7B 的吞吐仍比 Atom 高 10%，准确率也明显更好。</li>
+<li><strong>提升来源：</strong> 以 L40S 上的 Llama-2-7B 为例，1.88 倍的提升可以拆成同 batch 下 1.45 倍的加速，乘以更大 batch 带来的 1.3 倍。</li>
+</ul>
+<h2 id="精度"><a href="#精度" class="headerlink" title="精度"></a>精度</h2><p>WikiText2 困惑度（序列长度 2048，越低越好），节选自论文表 2，QuaRot 和 Atom 取以 Pile 为校准集的结果：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>精度</th>
+<th>Llama-3-8B</th>
+<th>Llama-2-7B</th>
+<th>Llama-2-70B</th>
+<th>Mistral-7B</th>
+<th>Mixtral-8x7B</th>
+<th>Yi-34B</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FP16</td>
+<td>—</td>
+<td>6.14</td>
+<td>5.47</td>
+<td>3.32</td>
+<td>5.25</td>
+<td>3.84</td>
+<td>4.60</td>
+</tr>
+<tr>
+<td>SmoothQuant</td>
+<td>W8A8</td>
+<td>6.28</td>
+<td>5.54</td>
+<td>3.36</td>
+<td>5.29</td>
+<td>3.89</td>
+<td>4.69</td>
+</tr>
+<tr>
+<td>AWQ</td>
+<td>W4A16 g128</td>
+<td>6.54</td>
+<td>5.60</td>
+<td>3.41</td>
+<td>5.37</td>
+<td>4.02</td>
+<td>4.67</td>
+</tr>
+<tr>
+<td>QuaRot</td>
+<td>W4A4</td>
+<td>8.33</td>
+<td>6.19</td>
+<td>3.83</td>
+<td>5.77</td>
+<td>不支持</td>
+<td>不支持</td>
+</tr>
+<tr>
+<td>Atom</td>
+<td>W4A4 g128</td>
+<td>7.76</td>
+<td>6.12</td>
+<td>3.73</td>
+<td>5.76</td>
+<td>4.48</td>
+<td>4.97</td>
+</tr>
+<tr>
+<td>QoQ</td>
+<td>W4A8KV4</td>
+<td>6.81</td>
+<td>5.75</td>
+<td>3.50</td>
+<td>5.44</td>
+<td>4.17</td>
+<td>4.73</td>
+</tr>
+<tr>
+<td>QoQ</td>
+<td>W4A8KV4 g128</td>
+<td>6.70</td>
+<td>5.67</td>
+<td>3.46</td>
+<td>5.41</td>
+<td>4.13</td>
+<td>4.73</td>
+</tr>
+</tbody></table>
+<ul>
+<li>QoQ 在所有模型上都优于 W4A4 的 QuaRot 和 Atom，与 W8A8、W4A16 的差距较小。</li>
+<li>同为 W4A8KV4 per-channel，Llama-3-8B 上 RTN 为 9.50、AWQ 为 7.90，QoQ 为 6.81，说明精度主要来自 QoQ 的算法设计，而不是精度格式本身。</li>
+<li>Llama-3-8B 对量化更敏感：QoQ g128 相对 FP16 困惑度上升 0.56，Llama-2-7B 只上升 0.20。</li>
+</ul>
+<p>零样本准确率方面，下表为 PIQA、ARC-e、ARC-c、HellaSwag、WinoGrande 五个常识推理任务的平均值（%），节选自论文表 3：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>FP16</th>
+<th>QuaRot W4A4</th>
+<th>Atom W4A4 g128</th>
+<th>QoQ W4A8KV4</th>
+<th>QoQ W4A8KV4 g128</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Llama-2-7B</td>
+<td>68.98</td>
+<td>64.69</td>
+<td>59.73</td>
+<td>67.57</td>
+<td>67.95</td>
+</tr>
+<tr>
+<td>Llama-2-13B</td>
+<td>71.72</td>
+<td>69.01</td>
+<td>63.51</td>
+<td>70.56</td>
+<td>70.83</td>
+</tr>
+<tr>
+<td>Llama-2-70B</td>
+<td>76.57</td>
+<td>75.43</td>
+<td>67.52</td>
+<td>75.91</td>
+<td>76.40</td>
+</tr>
+</tbody></table>
+<p>QoQ（g128）与 FP16 的平均准确率差距在 7B、13B、70B 上分别为 1.03、0.89、0.17 个百分点。长上下文方面，Llama-3.1-8B-Instruct 经 W4A8KV4 g128 量化后，LongBench 10 项任务的平均分为 38.38，BF16 为 38.52。</p>
+<h2 id="消融：各项技术贡献多少"><a href="#消融：各项技术贡献多少" class="headerlink" title="消融：各项技术贡献多少"></a>消融：各项技术贡献多少</h2><p>论文以 Llama-2-7B 为例，从 W8A8 RTN 出发逐步叠加各项技术，在 L40S 上测量 WikiText2 困惑度和端到端性能（64 个请求，输入 1024、输出 512 token）：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>困惑度变化</th>
+<th>效率与显存</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>权重降到 4 bit（W4A8 RTN）</td>
+<td>明显上升</td>
+<td>端到端加速 1.12 倍，省 3.5 GB 显存</td>
+</tr>
+<tr>
+<td>+ 输入模块旋转</td>
+<td>−0.18</td>
+<td>—</td>
+</tr>
+<tr>
+<td>+ 权重裁剪</td>
+<td>−0.16，W4A8 已与 W4A16 相当</td>
+<td>—</td>
+</tr>
+<tr>
+<td>KV Cache 降到 4 bit</td>
+<td>+0.14</td>
+<td>吞吐再提升 1.47 倍，显存占用减半</td>
+</tr>
+<tr>
+<td>+ SmoothAttention</td>
+<td>−0.05</td>
+<td>无额外系统开销</td>
+</tr>
+<tr>
+<td>+ 渐进式分组量化</td>
+<td>−0.04</td>
+<td>反量化开销的增加可忽略</td>
+</tr>
+<tr>
+<td>+ 激活感知通道重排</td>
+<td>−0.03</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>系统侧的拆解同样清楚：</p>
+<ul>
+<li><strong>反量化开销：</strong> per-group 的 QServe W4A8 GEMM 反量化开销与 TensorRT-LLM W4A16 相当，远低于 Atom W4A4（最高达 90%）；又因为计算跑在 INT8 Tensor Core 上，吞吐是后者的 2 倍。</li>
+<li><strong>KV4 Attention：</strong> A100 上 64×1024 的输入，朴素 KV4 kernel 延迟 0.48 ms；依次加入位运算技巧、简化控制流、QK 与 SV 乘积改用 FP16、异步预取反量化参数后降到 0.28 ms，提升约 1.7 倍。</li>
+</ul>
+<h1 id="适用边界与思考"><a href="#适用边界与思考" class="headerlink" title="适用边界与思考"></a>适用边界与思考</h1><h2 id="使用前需要注意"><a href="#使用前需要注意" class="headerlink" title="使用前需要注意"></a>使用前需要注意</h2><ul>
+<li><strong>硬件范围：</strong> 实验只覆盖 A100 和 L40S。官方建议 A100 这类旗舰数据中心 GPU 用 per-channel，L40S 这类推理卡用 per-group；代码目前只支持 group size 为 -1（即 per-channel）或 128。</li>
+<li><strong>评测口径：</strong> 吞吐指标是固定 1024&#x2F;512 长度、相同显存预算下的最大可达吞吐，据官方 README，效率测试中关闭了 in-flight batching；论文没有报告首 token 延迟、单 token 延迟等在线 SLO 指标。基线是 2024 年 4 月的 TensorRT-LLM v0.9.0、Atom 和 QuaRot，这些框架此后都有更新。</li>
+<li><strong>精度：</strong> W4A8KV4 仍有可见损失，Llama-3 这类对量化更敏感的模型差距更大；长上下文只在一个 8B 模型上做了 LongBench 验证。上线前需要在自己的模型和任务上复测。</li>
+<li><strong>工程流程：</strong> 需要先用 DeepCompressor 运行 QoQ 量化、导出伪量化模型，再转换成 QServe 格式；官方也提供了多个主流模型的预量化权重。</li>
+</ul>
+<h2 id="对实践的启发"><a href="#对实践的启发" class="headerlink" title="对实践的启发"></a>对实践的启发</h2><ul>
+<li>判断一种量化方案能否提速，不能只看 bit 数和理论 roofline，还要看 kernel 主循环里有多少运算落在 CUDA Core 上，以及寄存器压力。</li>
+<li>算法设计可以主动为硬件让步：保护范围只是把第一级 INT8 的范围从 ±127 收窄到 ±119，就换来了无溢出的寄存器级并行。</li>
+<li>在大 batch 服务中，KV Cache 量化的价值不只是省显存：它让 Attention 的访存量减半，也让同样的显存放得下更大的 batch，两者都直接转化为吞吐。</li>
+<li>结论与硬件强相关。Hopper 的 FP8、Blackwell 的原生 FP4 等低精度格式会改变各方案的 roofline 和反量化代价，迁移到新硬件前，值得按论文的分析方法重新评估。</li>
+</ul>
+<h1 id="论文信息与资源"><a href="#论文信息与资源" class="headerlink" title="论文信息与资源"></a>论文信息与资源</h1><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>标题</td>
+<td>QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving</td>
+</tr>
+<tr>
+<td>作者</td>
+<td>Yujun Lin*、Haotian Tang*、Shang Yang*、Zhekai Zhang、Guangxuan Xiao、Chuang Gan、Song Han（* 为共同一作）</td>
+</tr>
+<tr>
+<td>机构</td>
+<td>MIT、UMass Amherst、MIT-IBM Watson AI Lab、NVIDIA</td>
+</tr>
+<tr>
+<td>发表</td>
+<td>MLSys 2025；arXiv v1 发布于 2024-05-07，v3 更新于 2025-05-01</td>
+</tr>
+<tr>
+<td>代码</td>
+<td>已并入 OmniServe（统一了 QServe 与 LServe），Apache-2.0 许可；据其 README，QServe 已于 2024 年 12 月集成进 NVIDIA TensorRT-LLM</td>
+</tr>
+</tbody></table>
+<ul>
+<li>论文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2405.04532">https://arxiv.org/abs/2405.04532</a></li>
+<li>项目主页：<a target="_blank" rel="noopener" href="https://hanlab.mit.edu/projects/qserve">https://hanlab.mit.edu/projects/qserve</a></li>
+<li>推理系统代码（OmniServe）：<a target="_blank" rel="noopener" href="https://github.com/mit-han-lab/omniserve">https://github.com/mit-han-lab/omniserve</a></li>
+<li>QoQ 量化算法代码（DeepCompressor）：<a target="_blank" rel="noopener" href="https://github.com/nunchux-ai/deepcompressor">https://github.com/nunchux-ai/deepcompressor</a></li>
+</ul>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/" class="print-no-link">#量化论文</a>
+      
+        <a href="/tags/LLM%E6%8E%A8%E7%90%86/" class="print-no-link">#LLM推理</a>
+      
+        <a href="/tags/W4A8/" class="print-no-link">#W4A8</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务</div>
+      <div>https://jilei-hou.github.io/2026/11/07/QServe/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>Jilei Hou</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/11/29/EAQuant/" title="EAQuant：让 MoE 模型在极低比特下稳住精度">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">EAQuant：让 MoE 模型在极低比特下稳住精度</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/11/07/KVQuant/" title="KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文">
+                        <span class="hidden-mobile">KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

@@ -1,0 +1,1002 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="Jilei Hou">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="适用对象： 需要将 BF16 Transformer 模型迁移到 FP16 推理、评测或量化环境的工程师，以及遇到 non-finite logits、inf 或 NaN 的排查人员。 阅读目标： 区分残差流累加与注意力 QKᵀ 两类独立溢出，选择合适的修复方式，并验证修复后的有限性与模型精度。 前置知识： 了解 pre-norm Transformer 的残差连接、RMSNorm 和缩放点积注">
+<meta property="og:type" content="article">
+<meta property="og:title" content="BF16 模型转 FP16 的数值稳定性">
+<meta property="og:url" content="https://jilei-hou.github.io/2026/11/29/BF16%E8%BD%ACFP16%E6%95%B0%E5%80%BC%E7%A8%B3%E5%AE%9A%E6%80%A7/index.html">
+<meta property="og:site_name" content="455のblog">
+<meta property="og:description" content="适用对象： 需要将 BF16 Transformer 模型迁移到 FP16 推理、评测或量化环境的工程师，以及遇到 non-finite logits、inf 或 NaN 的排查人员。 阅读目标： 区分残差流累加与注意力 QKᵀ 两类独立溢出，选择合适的修复方式，并验证修复后的有限性与模型精度。 前置知识： 了解 pre-norm Transformer 的残差连接、RMSNorm 和缩放点积注">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-29T15:58:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T11:47:06.272Z">
+<meta property="article:author" content="Jilei Hou">
+<meta property="article:tag" content="FP16">
+<meta property="article:tag" content="数值稳定性">
+<meta property="article:tag" content="BF16">
+<meta property="article:tag" content="溢出排查">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>BF16 模型转 FP16 的数值稳定性 - 455のblog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/KaTeX/0.16.2/katex.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jilei-hou.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 6.2.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>455のblog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="BF16 模型转 FP16 的数值稳定性"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-29 23:58" pubdate>
+          2026年11月29日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          4.5k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          38 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">BF16 模型转 FP16 的数值稳定性</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>适用对象：</strong> 需要将 BF16 Transformer 模型迁移到 FP16 推理、评测或量化环境的工程师，以及遇到 non-finite logits、inf 或 NaN 的排查人员。</p>
+<p><strong>阅读目标：</strong> 区分残差流累加与注意力 QKᵀ 两类独立溢出，选择合适的修复方式，并验证修复后的有限性与模型精度。</p>
+<p><strong>前置知识：</strong> 了解 pre-norm Transformer 的残差连接、RMSNorm 和缩放点积注意力。文中的残差等价推导主要适用于这种结构，不能直接套用到所有网络。</p>
+</blockquote>
+<h1 id="问题概览：权重位宽不变，中间结果仍可能溢出"><a href="#问题概览：权重位宽不变，中间结果仍可能溢出" class="headerlink" title="问题概览：权重位宽不变，中间结果仍可能溢出"></a>问题概览：权重位宽不变，中间结果仍可能溢出</h1><p>BF16 与 FP16 都占用 16 位，但二者用位宽换取了不同的能力：BF16 拥有更多指数位，动态范围约为 3.4e38；FP16 拥有更多尾数位，但有限值上限只有 <strong>65504</strong>。因此，一个以 BF16 训练或保存的模型，即使所有权重都能安全转换为 FP16，前向过程中的激活、残差累加和矩阵乘中间结果仍可能越过 FP16 量程。</p>
+<p>对采用 RMSNorm 的 pre-norm Transformer，尤其需要优先区分两类彼此独立的溢出：</p>
+<table>
+<thead>
+<tr>
+<th>溢出位置</th>
+<th>典型表现</th>
+<th>主要修复方向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>残差流逐层累加</td>
+<td>残差幅值随层数增长并冲破 65504，随后出现 inf 或 NaN</td>
+<td>等比例缩放残差流入口及所有残差写回投影</td>
+</tr>
+<tr>
+<td>注意力 QKᵀ 点积</td>
+<td>Q、K 本身有限，但未缩放分数矩阵在 FP16 中变为 inf，softmax 后产生 NaN</td>
+<td>使用经过验证的 SDPA／融合注意力，或把分数计算提升到 FP32</td>
+</tr>
+</tbody></table>
+<h1 id="先定位：不要从-non-finite-logits-直接反推根因"><a href="#先定位：不要从-non-finite-logits-直接反推根因" class="headerlink" title="先定位：不要从 non-finite logits 直接反推根因"></a>先定位：不要从 non-finite logits 直接反推根因</h1><p>在修改模型前，先用真实输入复现问题，并沿前向传播记录每一层的最大绝对值与有限性。目标不是收集所有中间张量，而是找到<strong>第一个非有限值出现的子层</strong>。</p>
+<ol>
+<li><strong>检查权重与输入。</strong> 确认权重转换、输入嵌入和外部特征注入本身没有产生 inf 或 NaN。权重最大值正常并不能排除激活溢出。</li>
+<li><strong>按层观察残差流。</strong> 记录每个 decoder block 前后的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>max</mi><mo>⁡</mo><mi mathvariant="normal">∣</mi><mi>h</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">\max |h|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mord mathnormal">h</span><span class="mord">∣</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi></mrow><mo stretchy="false">(</mo><mi>h</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{isfinite}(h)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">isfinite</span></span><span class="mopen">(</span><span class="mord mathnormal">h</span><span class="mclose">)</span></span></span></span>。若幅值持续增长并跨越 65504，优先处理残差流。</li>
+<li><strong>进入首个异常 block。</strong> 分别检查 q_proj、k_proj、v_proj、注意力输出和输出投影。如果 Q&#x2F;K&#x2F;V 有限而注意力输出异常，应继续检查未缩放的 QKᵀ。</li>
+<li><strong>建立高精度参考。</strong> 用 FP32 重跑同一输入，比较各层幅值与输出。FP32 参考可帮助区分“数学结果确实很大”和“低精度运算路径先溢出”。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>观察结果</th>
+<th>更可能的方向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>残差峰值在注意力之前已接近或超过 65504</td>
+<td>残差流累加溢出</td>
+</tr>
+<tr>
+<td>残差峰值安全，Q&#x2F;K 有限，但注意力输出为 NaN</td>
+<td>QKᵀ、mask 或 softmax 路径异常</td>
+</tr>
+<tr>
+<td>FP32 中分数有限且很大，FP16 中未缩放分数为 inf</td>
+<td>典型的 FP16 点积中间结果溢出</td>
+</tr>
+<tr>
+<td>高精度参考同样出现非有限值</td>
+<td>继续检查输入、mask、权重或模型数值健康度，不能仅靠改 dtype 解决</td>
+</tr>
+</tbody></table>
+<h1 id="修复残差流：等比例缩放，而不是修改子层内部计算"><a href="#修复残差流：等比例缩放，而不是修改子层内部计算" class="headerlink" title="修复残差流：等比例缩放，而不是修改子层内部计算"></a>修复残差流：等比例缩放，而不是修改子层内部计算</h1><h2 id="为什么可以缩放"><a href="#为什么可以缩放" class="headerlink" title="为什么可以缩放"></a>为什么可以缩放</h2><p>典型的 pre-norm、RMSNorm 残差结构可以抽象为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">h0 = embed(x)<br>h1 = h0 + attn_out(RMSNorm(h0))<br>h2 = h1 + mlp_out(RMSNorm(h1))<br>...<br>logits = lm_head(RMSNorm(h_last))<br></code></pre></td></tr></table></figure>
+
+<p>选择一个正数缩放系数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi></mrow><annotation encoding="application/x-tex">s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span>，同时缩放残差流入口和每个写回残差流的输出投影，使整条残差流满足 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>h</mi><mi>i</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msubsup><mo>=</mo><mi>s</mi><msub><mi>h</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">h_i&#x27; = s h_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0106em;vertical-align:-0.2587em;"></span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-2.4413em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2587em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">s</span><span class="mord"><span class="mord mathnormal">h</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。由于 RMSNorm 对正数尺度近似不变：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">M</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">N</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi></mrow><mo stretchy="false">(</mo><mi>s</mi><mi>h</mi><mo stretchy="false">)</mo><mo>≈</mo><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">M</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">N</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi></mrow><mo stretchy="false">(</mo><mi>h</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{RMSNorm}(s h) \approx \mathrm{RMSNorm}(h)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">RMSNorm</span></span><span class="mopen">(</span><span class="mord mathnormal">s</span><span class="mord mathnormal">h</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">RMSNorm</span></span><span class="mopen">(</span><span class="mord mathnormal">h</span><span class="mclose">)</span></span></span></span></span></p>
+<p>因此，attention 和 MLP 的子层输入基本不变，最终的 RMSNorm 也会在 lm_head 之前抵消残差流尺度。严格地说，实际 RMSNorm 含有 eps，且不同 dtype 的归约顺序不同，所以通常只能承诺<strong>数学上近似等价</strong>，不能承诺逐位一致。</p>
+<h2 id="哪些模块需要缩放"><a href="#哪些模块需要缩放" class="headerlink" title="哪些模块需要缩放"></a>哪些模块需要缩放</h2><table>
+<thead>
+<tr>
+<th>模块</th>
+<th>是否缩放</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>词嵌入及其他残差流入口</td>
+<td><strong>需要</strong></td>
+<td>建立缩放后的残差流起点</td>
+</tr>
+<tr>
+<td>图像、音频等外部特征注入投影</td>
+<td><strong>需要</strong></td>
+<td>只要直接写入同一残差流，就必须保持相同尺度</td>
+</tr>
+<tr>
+<td>注意力输出投影，如 o_proj</td>
+<td><strong>需要</strong></td>
+<td>其输出被加回残差流</td>
+</tr>
+<tr>
+<td>MLP 输出投影，如 down_proj</td>
+<td><strong>需要</strong></td>
+<td>其输出被加回残差流</td>
+</tr>
+<tr>
+<td>MoE 各专家及共享专家的输出投影</td>
+<td><strong>需要</strong></td>
+<td>每一条实际写回路径都必须覆盖</td>
+</tr>
+<tr>
+<td>q&#x2F;k&#x2F;v_proj、gate&#x2F;up_proj</td>
+<td>不缩放</td>
+<td>它们读取的是 RMSNorm 后的子层输入</td>
+</tr>
+<tr>
+<td>最终 lm_head</td>
+<td>不缩放</td>
+<td>最终 RMSNorm 已抵消残差尺度</td>
+</tr>
+</tbody></table>
+<p>通用实现可以概括为：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">for</span> module <span class="hljs-keyword">in</span> residual_input_modules + residual_output_projections:<br>    module.weight.mul_(scale)<br>    <span class="hljs-keyword">if</span> module.bias <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:<br>        module.bias.mul_(scale)<br></code></pre></td></tr></table></figure>
+
+<p>这段逻辑必须作用于<strong>完整且精确的模块集合</strong>。漏掉一个入口或写回点，都会让不同分支的相对尺度发生变化，等价推导随即失效。</p>
+<h2 id="实现时容易忽略的边界"><a href="#实现时容易忽略的边界" class="headerlink" title="实现时容易忽略的边界"></a>实现时容易忽略的边界</h2><ul>
+<li><strong>先处理共享权重。</strong> 如果词嵌入与 lm_head 共用同一个参数张量，应先解除需要独立处理的共享关系，再缩放词嵌入；否则可能意外缩小 lm_head，使 logits 额外乘以 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi></mrow><annotation encoding="application/x-tex">s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span>。</li>
+<li><strong>限制作用范围。</strong> 多模块模型中可能有许多同名 o_proj 或 down_proj。只应修改目标残差流所属的子网络，避免误伤视觉塔、音频塔或其他分支。</li>
+<li><strong>覆盖所有 MoE 写回点。</strong> 普通专家、共享专家和特殊路由分支都要按真实计算图检查，不能只匹配稠密 MLP 的命名模式。</li>
+<li><strong>不要重复缩放。</strong> 如果缩放已经写入权重，后续加载和部署必须把它视为模型权重的一部分，而不是再次执行转换。</li>
+</ul>
+<h2 id="如何选择缩放系数"><a href="#如何选择缩放系数" class="headerlink" title="如何选择缩放系数"></a>如何选择缩放系数</h2><p>2 的幂，例如 0.25 或 0.125，通常是较好的候选：在不触及次正规数、上溢或下溢的情况下，乘以 2 的幂只改变二进制指数，不引入额外尾数舍入。</p>
+<p>但 <strong>0.25 不是通用默认值</strong>。系数应依据真实数据上的残差峰值和安全余量选择：过大会仍可能溢出；过小会使残差流接近 FP16 的次正规数区域，损失有效精度。调整后必须重新验证输出，而不能只检查权重是否有限。</p>
+<h1 id="修复注意力：让-QKᵀ-在溢出前获得稳定计算路径"><a href="#修复注意力：让-QKᵀ-在溢出前获得稳定计算路径" class="headerlink" title="修复注意力：让 QKᵀ 在溢出前获得稳定计算路径"></a>修复注意力：让 QKᵀ 在溢出前获得稳定计算路径</h1><h2 id="为什么残差缩放对-QKᵀ-无效"><a href="#为什么残差缩放对-QKᵀ-无效" class="headerlink" title="为什么残差缩放对 QKᵀ 无效"></a>为什么残差缩放对 QKᵀ 无效</h2><p>Q 和 K 通常由 RMSNorm 后的残差流计算：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs text">q = q_proj(RMSNorm(h))<br>k = k_proj(RMSNorm(h))<br></code></pre></td></tr></table></figure>
+
+<p>当 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> 被替换为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mi>h</mi></mrow><annotation encoding="application/x-tex">s h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">s</span><span class="mord mathnormal">h</span></span></span></span> 时，RMSNorm 基本抵消了尺度变化。因此 Q、K 以及 QKᵀ 的量级并没有随残差流一起缩小。残差缩放只处理残差累加，不会自动修复注意力内部的点积溢出。</p>
+<h2 id="朴素-eager-路径为什么会先变成-inf"><a href="#朴素-eager-路径为什么会先变成-inf" class="headerlink" title="朴素 eager 路径为什么会先变成 inf"></a>朴素 eager 路径为什么会先变成 inf</h2><p>一种常见的朴素实现按以下顺序计算：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs python">scores = torch.matmul(q, k.transpose(-<span class="hljs-number">2</span>, -<span class="hljs-number">1</span>))<br>scores = scores * scaling<br>probs = torch.softmax(scores.<span class="hljs-built_in">float</span>(), dim=-<span class="hljs-number">1</span>)<br></code></pre></td></tr></table></figure>
+
+<p>若第一步在 FP16 中物化完整分数矩阵，则缩放发生在最危险的操作之后。以 head_dim 为 128 为例，如果 Q、K 分量都在约 70 的量级并发生同向累加，点积量级可达到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>128</mn><mo>×</mo><mn>70</mn><mo>×</mo><mn>70</mn><mo>≈</mo><mn>6.3</mn><mo>×</mo><msup><mn>10</mn><mn>5</mn></msup></mrow><annotation encoding="application/x-tex">128 \times 70 \times 70 \approx 6.3 \times 10^5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">70</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">70</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">6.3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">5</span></span></span></span></span></span></span></span></span></span></span>，远高于 65504。此时再乘 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mn>128</mn></msqrt></mrow><annotation encoding="application/x-tex">1/\sqrt{128}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1572em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9072em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord">128</span></span></span><span style="top:-2.8672em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewbox="0 0 400000 1080" preserveaspectratio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1328em;"><span></span></span></span></span></span></span></span></span> 也无法挽回已经产生的 inf。</p>
+<p>后续即使把 softmax 提升到 FP32，输入也已经包含 inf；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi><mo>−</mo><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty-\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">∞</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span> 等运算仍会产生 NaN，并继续污染注意力输出和 logits。</p>
+<h2 id="方案一：使用经过验证的-SDPA-或融合注意力"><a href="#方案一：使用经过验证的-SDPA-或融合注意力" class="headerlink" title="方案一：使用经过验证的 SDPA 或融合注意力"></a>方案一：使用经过验证的 SDPA 或融合注意力</h2><p>优先使用框架提供的 scaled dot-product attention（SDPA）或经过验证的融合注意力 kernel。此类实现可以采用融合计算、online softmax、分块累加或更高精度的中间累加，避免完整物化不稳定的 FP16 分数矩阵。</p>
+<p>不过，SDPA 是统一接口，不是单一算法。<strong>实际缩放时机、累加 dtype、mask 支持和数值行为取决于框架版本、后端、硬件、头维及输入 dtype。</strong> 不能仅凭接口名称假定所有后端都有相同的溢出保护，仍应使用目标环境中的真实输入做压力测试。</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs python">attn_out = torch.nn.functional.scaled_dot_product_attention(<br>    q, k, v,<br>    attn_mask=attention_mask,<br>    is_causal=is_causal,<br>)<br></code></pre></td></tr></table></figure>
+
+<p>切换后还要确认请求没有因模型自定义代码、远程建模代码或能力检测而静默回退到 eager。配置值、实际执行路径和输出有限性应分别核验。</p>
+<h2 id="方案二：把分数计算提升到-FP32"><a href="#方案二：把分数计算提升到-FP32" class="headerlink" title="方案二：把分数计算提升到 FP32"></a>方案二：把分数计算提升到 FP32</h2><p>无法切换注意力实现时，可以保留原有 mask、softmax 和分组查询注意力逻辑，只把关键矩阵乘及累加提升到 FP32：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs python">scores = torch.matmul(q.<span class="hljs-built_in">float</span>(), k.<span class="hljs-built_in">float</span>().transpose(-<span class="hljs-number">2</span>, -<span class="hljs-number">1</span>))<br>scores = scores * scaling<br>probs = torch.softmax(scores, dim=-<span class="hljs-number">1</span>)  <span class="hljs-comment"># FP32</span><br>attn_out = torch.matmul(probs, v.<span class="hljs-built_in">float</span>()).to(q.dtype)<br></code></pre></td></tr></table></figure>
+
+<p>FP32 的动态范围足以覆盖原本在 FP16 中溢出的分数，稳定的 softmax 也应在同一高精度路径中完成。代价是更高的显存占用、带宽和计算开销；如果完整分数矩阵很大，内存压力可能比原实现更明显。</p>
+<p>也可以先在计算前缩放 query，降低进入点积的幅值，但单独预缩放提供的余量有限。对于极端激活，FP32 累加通常是更直接的兜底方式。</p>
+<h2 id="两种方式的取舍"><a href="#两种方式的取舍" class="headerlink" title="两种方式的取舍"></a>两种方式的取舍</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>优势</th>
+<th>需要验证的事项</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SDPA／融合注意力</td>
+<td>通常更节省显存，并可能获得更好的吞吐</td>
+<td>实际后端、mask／GQA 支持、是否回退、目标硬件上的有限性</td>
+</tr>
+<tr>
+<td>FP32 分数与 softmax</td>
+<td>动态范围大，便于在保留原逻辑的前提下兜底</td>
+<td>显存、延迟、输出 cast，以及所有注意力语义是否保持一致</td>
+</tr>
+</tbody></table>
+<h1 id="通用排查与修复清单"><a href="#通用排查与修复清单" class="headerlink" title="通用排查与修复清单"></a>通用排查与修复清单</h1><ol>
+<li><strong>复现并定位第一个非有限值。</strong> 不要只记录最终 logits。</li>
+<li><strong>判断残差流是否超量程。</strong> 若是，等比例缩放全部入口与写回点，并保持子层内部和 lm_head 不变。</li>
+<li><strong>判断注意力分数是否超量程。</strong> 若是，选择经过验证的 SDPA／融合实现，或采用 FP32 分数计算与稳定 softmax。</li>
+<li><strong>同时存在时组合修复。</strong> 两种手段各管一处，不能相互替代。</li>
+<li><strong>验证有限性、精度、注意力语义和资源开销。</strong> 尤其检查长序列、mask、GQA、KV cache 和真实业务输入。</li>
+</ol>
+<p>最后需要保留两个边界判断：其一，上述残差等价推导依赖具体的 pre-norm、RMSNorm 和残差写回结构，换成其他归一化或连接方式后必须重新推导；其二，缩放系数、注意力后端和比较容差都不是跨模型通用常数，应以目标模型、目标硬件和真实数据上的验证结果为准。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/FP16/" class="print-no-link">#FP16</a>
+      
+        <a href="/tags/%E6%95%B0%E5%80%BC%E7%A8%B3%E5%AE%9A%E6%80%A7/" class="print-no-link">#数值稳定性</a>
+      
+        <a href="/tags/BF16/" class="print-no-link">#BF16</a>
+      
+        <a href="/tags/%E6%BA%A2%E5%87%BA%E6%8E%92%E6%9F%A5/" class="print-no-link">#溢出排查</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>BF16 模型转 FP16 的数值稳定性</div>
+      <div>https://jilei-hou.github.io/2026/11/29/BF16转FP16数值稳定性/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>Jilei Hou</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月29日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/11/29/%E6%95%B0%E5%80%BC%E6%A0%BC%E5%BC%8F%E5%85%A8%E6%99%AF%E6%8C%87%E5%8D%97/" title="从 FP32 到 NVFP4：深度学习数值格式全景指南">
+                        <span class="hidden-mobile">从 FP32 到 NVFP4：深度学习数值格式全景指南</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

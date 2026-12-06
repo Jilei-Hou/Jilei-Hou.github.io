@@ -333,15 +333,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/SpinQuant/" target="_self">
-          SpinQuant：用学习到的旋转矩阵实现 LLM 4-bit 量化
+        <a href="/2026/11/29/BF16%E8%BD%ACFP16%E6%95%B0%E5%80%BC%E7%A8%B3%E5%AE%9A%E6%80%A7/" target="_self">
+          BF16 模型转 FP16 的数值稳定性
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/SpinQuant/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/29/BF16%E8%BD%ACFP16%E6%95%B0%E5%80%BC%E7%A8%B3%E5%AE%9A%E6%80%A7/" target="_self">
         <div>
-          论文：SpinQuant: LLM Quantization with Learned Rotations（arXiv:2405.16406），ICLR 2025 作者：Zechun Liu、Changsheng Zhao（共同一作）、Igor Fedorov、Bilge Soran、Dhruv Choudhary、Raghuraman Krishnamoorthi、Vikas Chandra、
+          适用对象： 需要将 BF16 Transformer 模型迁移到 FP16 推理、评测或量化环境的工程师，以及遇到 non-finite logits、inf 或 NaN 的排查人员。 阅读目标： 区分残差流累加与注意力 QKᵀ 两类独立溢出，选择合适的修复方式，并验证修复后的有限性与模型精度。 前置知识： 了解 pre-norm Transformer 的残差连接、RMSNorm 和缩放点积注
         </div>
       </a>
 
@@ -349,8 +349,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 17:00" pubdate>
-              2026-11-07
+            <time datetime="2026-11-29 23:58" pubdate>
+              2026-11-29
             </time>
           </div>
         
@@ -380,11 +380,13 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
+              <a href="/tags/FP16/">#FP16</a>
             
-              <a href="/tags/W4A4/">#W4A4</a>
+              <a href="/tags/%E6%95%B0%E5%80%BC%E7%A8%B3%E5%AE%9A%E6%80%A7/">#数值稳定性</a>
             
-              <a href="/tags/%E6%97%8B%E8%BD%AC/">#旋转</a>
+              <a href="/tags/BF16/">#BF16</a>
+            
+              <a href="/tags/%E6%BA%A2%E5%87%BA%E6%8E%92%E6%9F%A5/">#溢出排查</a>
             
           </div>
         
@@ -398,15 +400,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/QuaRot/" target="_self">
-          QuaRot：用旋转消除离群值，实现 LLM 端到端 4-bit 推理
+        <a href="/2026/11/29/%E6%95%B0%E5%80%BC%E6%A0%BC%E5%BC%8F%E5%85%A8%E6%99%AF%E6%8C%87%E5%8D%97/" target="_self">
+          从 FP32 到 NVFP4：深度学习数值格式全景指南
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/QuaRot/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/29/%E6%95%B0%E5%80%BC%E6%A0%BC%E5%BC%8F%E5%85%A8%E6%99%AF%E6%8C%87%E5%8D%97/" target="_self">
         <div>
-          一句话总结： QuaRot 用随机 Hadamard 矩阵”旋转”LLM 的隐藏状态、FFN 激活和 KV cache，在不改变模型输出的前提下摊平激活中的离群值，使权重、激活、KV cache 全部量化到 4 bit，所有线性层的矩阵乘都在 INT4 上完成，而且不需要为任何离群通道保留高精度。  本文面向做大模型推理优化和模型压缩的同学，默认读者了解 INT4 &#x2F; INT8 量化与
+          同一个模型，用不同的数值格式存储和计算，显存占用可能相差 8 倍，吞吐可能相差数倍，精度也可能从“几乎无损”滑到“明显掉点”。这份指南按“浮点表示 → 浮点运算 → 整数 → 块缩放”的顺序，拆解 14 种常见格式的位布局、范围、精度和适用场景，帮助你在训练与推理中做出有依据的选择。 牢记一件事：浮点数的“位”分成三份——符号、指数、尾数。指数管“能表示多大”，尾数管“能分多细”。后面所有格式，本
         </div>
       </a>
 
@@ -414,8 +416,140 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 16:30" pubdate>
-              2026-11-07
+            <time datetime="2026-11-29 23:50" pubdate>
+              2026-11-29
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E6%95%B0%E5%80%BC%E6%A0%BC%E5%BC%8F/">#数值格式</a>
+            
+              <a href="/tags/%E4%BD%8E%E6%AF%94%E7%89%B9/">#低比特</a>
+            
+              <a href="/tags/FP8/">#FP8</a>
+            
+              <a href="/tags/FP4/">#FP4</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/11/29/%E5%BD%92%E4%B8%80%E5%8C%96%E7%AE%97%E5%AD%90%E4%B8%8E%E9%87%8F%E5%8C%96%E9%83%A8%E7%BD%B2/" target="_self">
+          Normalization 算子与量化部署：BN、LN、IN、GN 与 RMSNorm
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/29/%E5%BD%92%E4%B8%80%E5%8C%96%E7%AE%97%E5%AD%90%E4%B8%8E%E9%87%8F%E5%8C%96%E9%83%A8%E7%BD%B2/" target="_self">
+        <div>
+          本文面向需要把训练好的模型部署到 int8 推理后端的算法与工程同学。前半部分说明五种归一化算子在计算上的真实差异，后半部分说明它们在量化图中的处理方式：哪些可以折叠进卷积或全连接，哪些必须拆分为基础算子，哪些干脆不要量化。 结论速览   算子 统计量的作用范围 量化部署的典型做法    BatchNorm 跨 N、H、W，逐通道 推理态折叠进前层 Conv &#x2F; Linear；无法折叠时
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-11-29 23:30" pubdate>
+              2026-11-29
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E7%AE%97%E5%AD%90/" class="category-chain-item">算子</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E4%BC%98%E5%8C%96/">#算子优化</a>
+            
+              <a href="/tags/QAT/">#QAT</a>
+            
+              <a href="/tags/%E9%87%8F%E5%8C%96%E9%83%A8%E7%BD%B2/">#量化部署</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/11/29/SoftmaxBiasCorrection/" target="_self">
+          Softmax Bias Correction：8-bit softmax 的系统性偏差校正
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/29/SoftmaxBiasCorrection/" target="_self">
+        <div>
+          一句话结论： 8-bit softmax 掉点的根因不是“量化噪声大”，而是舍入带来的系统性负偏差。在离线校准阶段估计这个偏差并折进量化零点，就能在推理零额外开销的前提下把 softmax 压到 8 bit：Stable Diffusion v1.5 的 SQNR 从 3.17 dB 提升到 6.05 dB，OPT-125M 的困惑度从 34.98 降到 30.19。  适合谁读： 做大模型或扩
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-11-29 22:30" pubdate>
+              2026-11-29
             </time>
           </div>
         
@@ -447,10 +581,144 @@
             
               <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
+              <a href="/tags/PTQ/">#PTQ</a>
+            
+              <a href="/tags/Softmax/">#Softmax</a>
+            
+              <a href="/tags/%E7%94%9F%E6%88%90%E6%A8%A1%E5%9E%8B/">#生成模型</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/11/29/EAQuant/" target="_self">
+          EAQuant：让 MoE 模型在极低比特下稳住精度
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/29/EAQuant/" target="_self">
+        <div>
+          一句话总结： EAQuant 是华为诺亚方舟实验室提出的 MoE 专用训练后量化（PTQ）框架。它不把 MoE 当成稠密模型来量化，而是分别处理专家激活、路由选择和校准数据三个环节。在 W4A4 下，三个 MoE 模型的平均精度比 SOTA 基线 DuQuant 高 1.15–1.37 个百分点；比特越低，优势越大，W2A4 下最高提升 13.81 个百分点。三个模块只作用于量化校准阶段，其中平
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-11-29 20:00" pubdate>
+              2026-11-29
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
+            
+              <a href="/tags/PTQ/">#PTQ</a>
+            
               <a href="/tags/W4A4/">#W4A4</a>
+            
+              <a href="/tags/MoE/">#MoE</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/11/07/QServe/" target="_self">
+          QServe：用 W4A8KV4 量化与系统协同设计加速大模型服务
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/QServe/" target="_self">
+        <div>
+          本文面向关注大模型推理部署与量化的算法、系统工程师和研究者，介绍 MIT HAN Lab 等团队发表于 MLSys 2025 的论文 QServe（arXiv:2405.04532）：它要解决什么问题、核心方法是什么、实测效果如何，以及结论的适用边界。内容依据论文 v3（2025-05-01）整理。 记号约定：WxAyKVz 表示权重 x bit、激活 y bit、KV Cache z bit；p
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-11-07 19:30" pubdate>
+              2026-11-07
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
               <a href="/tags/LLM%E6%8E%A8%E7%90%86/">#LLM推理</a>
             
+              <a href="/tags/W4A8/">#W4A8</a>
+            
           </div>
         
       </div>
@@ -463,15 +731,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/SignRoundV2/" target="_self">
-          SignRoundV2：极低比特大模型训练后量化
+        <a href="/2026/11/07/KVQuant/" target="_self">
+          KVQuant：把 KV cache 压到 3-bit，让 LLaMA-7B 吃下 1000 万 token 上下文
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/SignRoundV2/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/KVQuant/" target="_self">
         <div>
-          项目 内容    论文 SignRoundV2: Toward Closing the Performance Gap in Extremely Low-Bit Post-Training Quantization for LLMs   作者 Wenhua Cheng、Weiwei Zhang、Heng Guo、Haihao Shen（Intel），Zaner Ma（北京理工大学）   版本
+          这篇文档写给谁：做 LLM 推理优化的算法与系统工程师。读完你能回答三个问题——长上下文下显存到底卡在哪、KVQuant 的四项技术分别解决什么问题、它的收益和边界在哪里。原文：KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization（arXiv:2401.18079v6，NeurIPS
         </div>
       </a>
 
@@ -479,7 +747,7 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 16:00" pubdate>
+            <time datetime="2026-11-07 19:00" pubdate>
               2026-11-07
             </time>
           </div>
@@ -512,9 +780,9 @@
             
               <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
-              <a href="/tags/PTQ/">#PTQ</a>
+              <a href="/tags/KV-Cache/">#KV Cache</a>
             
-              <a href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/">#混合精度</a>
+              <a href="/tags/3bit/">#3bit</a>
             
           </div>
         
@@ -528,15 +796,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/SignRound/" target="_self">
-          SignRound：用符号梯度下降优化大模型量化的权重舍入
+        <a href="/2026/11/07/KIVI/" target="_self">
+          KIVI：免调优的 2bit KV Cache 量化
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/SignRound/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/KIVI/" target="_self">
         <div>
-          一句话看懂： SignRound 是一种训练后量化（PTQ）方法。它不改动原始权重，只为每个权重学习一个取整偏移 V，并为截断范围学习两个系数 α、β；以 Transformer block 的输出误差为目标，用符号梯度下降（SignSGD）每个 block 只调 200 步。量化完成后模型仍是普通的整数权重加量化参数，推理没有额外开销。 效果： 在 W2G128（2-bit 权重、每 128
+          一句话结论：KV Cache 的 Key 要沿 channel 方向量化、Value 要沿 token 方向量化。基于这一不对称设计，KIVI 把 KV Cache 压到 2bit 且无需任何微调，Llama-2-7B 峰值显存降到原来的 1&#x2F;2.6，batch size 最大可开到 4 倍，吞吐提升 2.35~3.47 倍，精度损失通常在 2% 以内。  论文：KIVI: A Tun
         </div>
       </a>
 
@@ -544,7 +812,7 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 15:30" pubdate>
+            <time datetime="2026-11-07 18:30" pubdate>
               2026-11-07
             </time>
           </div>
@@ -577,9 +845,9 @@
             
               <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
-              <a href="/tags/PTQ/">#PTQ</a>
+              <a href="/tags/KV-Cache/">#KV Cache</a>
             
-              <a href="/tags/LLM%E9%87%8F%E5%8C%96/">#LLM量化</a>
+              <a href="/tags/2bit/">#2bit</a>
             
           </div>
         
@@ -593,15 +861,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/GPTQ/" target="_self">
-          GPTQ：大模型的 3-4 Bit 训练后量化
+        <a href="/2026/11/07/SVDQuant/" target="_self">
+          SVDQuant：用低秩分支吸收离群值，把扩散模型量化到 4 bit
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/GPTQ/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/SVDQuant/" target="_self">
         <div>
-          本文对 GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers（arXiv:2210.17323，发表于 ICLR 2023）进行解读。GPTQ 提出一种基于近似二阶信息、可在一次内完成权重量化的后训练量化（PTQ）方法，使 OPT-175B、BLOOM-176B 这类约 1750 亿参数规
+          一句话总结： SVDQuant 先把激活里的离群值迁移到权重，再用 SVD 把权重的主成分拆进一个 16-bit 低秩分支，只把剩下的残差量化到 4 bit；配套的推理引擎 Nunchaku 把低秩分支和 4-bit 计算合并进同一组 kernel。效果是 12B 的 FLUX.1 能在 16GB 显存的笔记本 RTX 4090 上运行，单步延迟约为 NF4（只量化权重）的 1&#x2F;3，画
         </div>
       </a>
 
@@ -609,7 +877,7 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 15:00" pubdate>
+            <time datetime="2026-11-07 18:00" pubdate>
               2026-11-07
             </time>
           </div>
@@ -642,9 +910,9 @@
             
               <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
-              <a href="/tags/PTQ/">#PTQ</a>
+              <a href="/tags/W4A4/">#W4A4</a>
             
-              <a href="/tags/LLM%E9%87%8F%E5%8C%96/">#LLM量化</a>
+              <a href="/tags/%E6%89%A9%E6%95%A3%E6%A8%A1%E5%9E%8B/">#扩散模型</a>
             
           </div>
         
@@ -658,15 +926,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/11/07/FlexRound/" target="_self">
-          FlexRound：用逐元素除法学习权重舍入的训练后量化方法
+        <a href="/2026/11/07/HQQ/" target="_self">
+          HQQ：面向大模型的半二次量化
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/FlexRound/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/HQQ/" target="_self">
         <div>
-          适合读者：了解均匀量化、就近取整（RTN）和直通估计器（STE）的算法工程师。文中数据均出自论文原文；本文自行推导、计算或归纳的内容会单独注明。  论文：FlexRound: Learnable Rounding based on Element-wise Division for Post-Training Quantization 作者：Jung Hyun Lee、Jeonghoon Kim（
+          一句话结论：HQQ 把”求量化参数”写成一个带稀疏损失的鲁棒优化问题，再用半二次分裂把它拆成两个有闭式解的子问题。不需要校准数据、不需要反向传播，量化 Llama-2-70B 只要约 4 分钟，质量却与 GPTQ、AWQ 持平。三个关键数字：50×（比 GPTQ 快）、4.12（2-bit Llama-2-70B 的 Wikitext-2 PPL，优于 FP16 的 13B）、0（需要的校准样本
         </div>
       </a>
 
@@ -674,7 +942,7 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 14:30" pubdate>
+            <time datetime="2026-11-07 17:30" pubdate>
               2026-11-07
             </time>
           </div>
@@ -707,267 +975,9 @@
             
               <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
             
-              <a href="/tags/PTQ/">#PTQ</a>
+              <a href="/tags/%E6%9D%83%E9%87%8D%E9%87%8F%E5%8C%96/">#权重量化</a>
             
-              <a href="/tags/LLM%E9%87%8F%E5%8C%96/">#LLM量化</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/11/07/QDrop/" target="_self">
-          QDrop：随机丢弃量化，把 PTQ 推向 2-bit
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/QDrop/" target="_self">
-        <div>
-          本文介绍 arXiv:2203.05740《QDrop: Randomly Dropping Quantization for Extremely Low-bit Post-Training Quantization》（Wei、Gong、Li、Liu、Yu 等人，ICLR 2022）。它研究的是后训练量化（PTQ）在极低比特（例如 2-bit 权重 + 2-bit 激活，写作 W2A2）下的失效与
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 14:00" pubdate>
-              2026-11-07
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
-            
-              <a href="/tags/PTQ/">#PTQ</a>
-            
-              <a href="/tags/%E6%9E%81%E4%BD%8E%E6%AF%94%E7%89%B9/">#极低比特</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/11/07/BRECQ/" target="_self">
-          BRECQ：用块重建推进后训练量化到 INT2
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/BRECQ/" target="_self">
-        <div>
-          BRECQ：用块重建推进后训练量化到 INT2论文背景与读者指引 用 1024 张校准图做块级重建，后训练量化（PTQ）首次能在 INT2 下保持可用精度，且 4-bit 效果与量化感知训练（QAT）相当，训练成本反而只有 QAT 的约 1&#x2F;240。  本文介绍 Li 等（ICLR 2021）的论文 BRECQ: Pushing the Limit of Post-Training Qu
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 13:00" pubdate>
-              2026-11-07
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
-            
-              <a href="/tags/PTQ/">#PTQ</a>
-            
-              <a href="/tags/%E5%9D%97%E9%87%8D%E5%BB%BA/">#块重建</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/11/07/AdaQuant/" target="_self">
-          AdaQuant：逐层校准与整数规划
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/11/07/AdaQuant/" target="_self">
-        <div>
-          一句话总结： 后训练量化只能用一小份无标签校准集，此前的方法在 8-bit 以下精度损失明显。这篇论文把校准集用得更充分：逐层优化权重和量化参数（AdaQuant），用整数规划为每层挑选 4-bit 或 8-bit，最后重估 BN 统计量并微调偏置。ResNet-50 压缩到 FP32 模型大小的约 13%（96% 的模型为 4-bit）时，Top-1 精度下降不到 1%。  本文面向了解量化基
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-11-07 12:30" pubdate>
-              2026-11-07
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
-            
-              <a href="/tags/PTQ/">#PTQ</a>
-            
-              <a href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/">#混合精度</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/10/31/OutlierSuppressionPlus%EF%BC%9A%E7%94%A8%E7%AD%89%E4%BB%B7%E7%9A%84%E5%B9%B3%E7%A7%BB%E5%92%8C%E7%BC%A9%E6%94%BE%E5%8E%8B%E5%88%B6%E5%A4%A7%E6%A8%A1%E5%9E%8B%E6%BF%80%E6%B4%BB%E7%A6%BB%E7%BE%A4%E5%80%BC/" target="_self">
-          Outlier Suppression+：用等价的平移和缩放压制大模型激活离群值
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/10/31/OutlierSuppressionPlus%EF%BC%9A%E7%94%A8%E7%AD%89%E4%BB%B7%E7%9A%84%E5%B9%B3%E7%A7%BB%E5%92%8C%E7%BC%A9%E6%94%BE%E5%8E%8B%E5%88%B6%E5%A4%A7%E6%A8%A1%E5%9E%8B%E6%BF%80%E6%B4%BB%E7%A6%BB%E7%BE%A4%E5%80%BC/" target="_self">
-        <div>
-          💡 一句话总结：OS+ 是一种训练后量化方法，针对 Transformer 激活中的离群值。作者发现离群值不仅集中在少数固定通道，而且不同通道分别偏向正半轴或负半轴。OS+ 先逐通道平移，把通道中心对齐到 0；再只对范围仍然过大的通道做缩放。逆操作合并进前一层 LayerNorm 和后一层线性层，浮点输出不变，推理时基本不增加计算。  适合读者：做大模型推理部署或模型压缩的同学，前置知识只需了
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-10-31 12:00" pubdate>
-              2026-10-31
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/">#量化论文</a>
-            
-              <a href="/tags/PTQ/">#PTQ</a>
+              <a href="/tags/%E5%85%8D%E6%A0%A1%E5%87%86/">#免校准</a>
             
           </div>
         
@@ -979,7 +989,7 @@
 
   <nav aria-label="navigation">
     <span class="pagination" id="pagination">
-      <span class="page-number current">1</span><a class="page-number" href="/page/2/#board">2</a><a class="extend next" rel="next" href="/page/2/#board"><i class="iconfont icon-arrowright"></i></a>
+      <span class="page-number current">1</span><a class="page-number" href="/page/2/#board">2</a><a class="page-number" href="/page/3/#board">3</a><a class="extend next" rel="next" href="/page/2/#board"><i class="iconfont icon-arrowright"></i></a>
     </span>
   </nav>
 

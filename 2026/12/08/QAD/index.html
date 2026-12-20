@@ -1,0 +1,1298 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="Jilei Hou">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="一句话结论： 模型量化到 NVFP4 后掉点，可以把量化前的 BF16 模型当教师，用 KL 散度让 NVFP4 学生对齐它的输出分布。对于经历过多阶段 SFT、RL 或模型合并的模型，论文中的 QAD 比用真实标签继续做 QAT 更能保留原模型的能力，也不必重跑原有后训练流程。     项目 内容    论文 Quantization-Aware Distillation for NVFP4">
+<meta property="og:type" content="article">
+<meta property="og:title" content="QAD：用蒸馏把 NVFP4 掉的精度追回来">
+<meta property="og:url" content="https://jilei-hou.github.io/2026/12/08/QAD/index.html">
+<meta property="og:site_name" content="455のblog">
+<meta property="og:description" content="一句话结论： 模型量化到 NVFP4 后掉点，可以把量化前的 BF16 模型当教师，用 KL 散度让 NVFP4 学生对齐它的输出分布。对于经历过多阶段 SFT、RL 或模型合并的模型，论文中的 QAD 比用真实标签继续做 QAT 更能保留原模型的能力，也不必重跑原有后训练流程。     项目 内容    论文 Quantization-Aware Distillation for NVFP4">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://jilei-hou.github.io/img/QAD/qad-vs-qat.png">
+<meta property="article:published_time" content="2026-12-08T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-06T11:36:39.084Z">
+<meta property="article:author" content="Jilei Hou">
+<meta property="article:tag" content="量化论文">
+<meta property="article:tag" content="NVFP4">
+<meta property="article:tag" content="知识蒸馏">
+<meta property="article:tag" content="QAD">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://jilei-hou.github.io/img/QAD/qad-vs-qat.png">
+  
+  
+  
+  <title>QAD：用蒸馏把 NVFP4 掉的精度追回来 - 455のblog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/KaTeX/0.16.2/katex.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jilei-hou.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 6.2.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>455のblog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="QAD：用蒸馏把 NVFP4 掉的精度追回来"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-08 12:00" pubdate>
+          2026年12月8日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          5.1k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          43 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">QAD：用蒸馏把 NVFP4 掉的精度追回来</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p><strong>一句话结论：</strong> 模型量化到 NVFP4 后掉点，可以把量化前的 BF16 模型当教师，用 KL 散度让 NVFP4 学生对齐它的输出分布。对于经历过多阶段 SFT、RL 或模型合并的模型，论文中的 QAD 比用真实标签继续做 QAT 更能保留原模型的能力，也不必重跑原有后训练流程。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2601.20088">Quantization-Aware Distillation for NVFP4 Inference Accuracy Recovery</a></td>
+</tr>
+<tr>
+<td>团队</td>
+<td>NVIDIA；通讯作者 Huizi Mao，作者还包括 Song Han、Bryan Catanzaro、Tijmen Blankevoort 等</td>
+</tr>
+<tr>
+<td>版本</td>
+<td>2026 年 1 月首次发布，本文依据 3 月更新的 arXiv v3</td>
+</tr>
+<tr>
+<td>验证范围</td>
+<td>5 个后训练模型，覆盖 7B–49B、稠密与 MoE、语言与视觉语言模型</td>
+</tr>
+<tr>
+<td>开源资源</td>
+<td>NVFP4 权重与 Megatron-LM、NeMo、Hugging Face Transformers 训练示例</td>
+</tr>
+</tbody></table>
+<h1 id="为什么需要-QAD：NVFP4-省显存，小模型却更容易掉点"><a href="#为什么需要-QAD：NVFP4-省显存，小模型却更容易掉点" class="headerlink" title="为什么需要 QAD：NVFP4 省显存，小模型却更容易掉点"></a>为什么需要 QAD：NVFP4 省显存，小模型却更容易掉点</h1><p>NVFP4 用更低的位宽降低推理存储和带宽需求。在支持它的硬件上，论文提到的算力吞吐可达 FP8 的约 2–3 倍，内存占用约为 FP8 的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>1.8</mn></mrow><annotation encoding="application/x-tex">1/1.8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/1.8</span></span></span></span>；这不等于任意模型都能获得同样的端到端加速。与 MXFP4 相比，NVFP4 将块大小从 32 缩到 16，使用可表示非 2 的幂的 E4M3 块缩放因子，并额外使用一个张量级 FP32 缩放因子。</p>
+<p>对数百 B 的模型，训练后量化（PTQ）有时已经足够。论文附录中的 253B Llama Nemotron Ultra V1 与 671B DeepSeek R1，经 NVFP4 PTQ 后，多数指标与原精度相差约 1 分。但小一些的模型更容易在推理任务上出现明显退化。</p>
+<p>量化感知训练（QAT）可以补救，但现代模型往往经过监督微调（SFT）、强化学习（RL）和模型合并。只在手头数据上做一轮基于标签的 QAT，可能改写此前各阶段形成的行为；完整复刻原训练流程的成本又很高。量化感知蒸馏（QAD）改用最终 BF16 模型的输出作为训练目标。</p>
+<h1 id="核心观察：交叉熵相同，输出分布也可能不同"><a href="#核心观察：交叉熵相同，输出分布也可能不同" class="headerlink" title="核心观察：交叉熵相同，输出分布也可能不同"></a>核心观察：交叉熵相同，输出分布也可能不同</h1><p>作者在 Llama Nemotron Super V1 上用约 0.3B token 分别做 QAT 和 QAD。交叉熵衡量模型对真实标签的拟合程度，KL 散度则衡量输出分布与 BF16 教师的差异：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>对 BF16 的 KL 散度</th>
+<th>对标签的交叉熵</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16 基线</td>
+<td>0</td>
+<td>0.408</td>
+</tr>
+<tr>
+<td>QAT</td>
+<td>0.311</td>
+<td>0.408</td>
+</tr>
+<tr>
+<td>QAD</td>
+<td><strong>0.004</strong></td>
+<td>0.416</td>
+</tr>
+</tbody></table>
+<p>QAT 把交叉熵恢复到了 BF16 基线的 0.408，但 KL 散度仍为 0.311。QAD 的交叉熵高了 0.008，输出分布却更接近教师。这个对照说明了为什么恢复量化精度时，<strong>不能只看验证集交叉熵</strong>：如果目标是保留原模型行为，还应看输出分布与下游任务表现。</p>
+<h1 id="方法：让-NVFP4-学生匹配-BF16-教师"><a href="#方法：让-NVFP4-学生匹配-BF16-教师" class="headerlink" title="方法：让 NVFP4 学生匹配 BF16 教师"></a>方法：让 NVFP4 学生匹配 BF16 教师</h1><p>将同一批输入送入 BF16 教师和带 NVFP4 量化的学生，训练学生最小化以下损失。设 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span> 是词表，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span> 是当前输入上下文：</p>
+<p class="katex-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="script">L</mi><mtext>QAD</mtext></msub><mo>=</mo><msub><mi>D</mi><mtext>KL</mtext></msub><mo stretchy="false">(</mo><msub><mi>p</mi><mtext>teacher</mtext></msub><mi mathvariant="normal">∥</mi><msub><mi>p</mi><mtext>student</mtext></msub><mo stretchy="false">)</mo><mo>=</mo><munder><mo>∑</mo><mrow><mi>y</mi><mo>∈</mo><mi>V</mi></mrow></munder><msub><mi>p</mi><mtext>teacher</mtext></msub><mo stretchy="false">(</mo><mi>y</mi><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo><mi>log</mi><mo>⁡</mo><mfrac><mrow><msub><mi>p</mi><mtext>teacher</mtext></msub><mo stretchy="false">(</mo><mi>y</mi><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><mrow><msub><mi>p</mi><mtext>student</mtext></msub><mo stretchy="false">(</mo><mi>y</mi><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">\mathcal{L}_{\text{QAD}}=D_{\text{KL}}(p_{\text{teacher}}\Vert p_{\text{student}})=\sum_{y\in V}p_{\text{teacher}}(y\mid x)\log\frac{p_{\text{teacher}}(y\mid x)}{p_{\text{student}}(y\mid x)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathcal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">QAD</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">KL</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">teacher</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">∥</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">student</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:2.4804em;vertical-align:-1.4304em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.8557em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span><span class="mrel mtight">∈</span><span class="mord mathnormal mtight" style="margin-right:0.2222em;">V</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.4304em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">teacher</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">student</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">teacher</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<p><img src="/../img/QAD/qad-vs-qat.png" srcset="/img/loading.gif" lazyload alt="QAD 与 QAT 的训练信号对比"></p>
+<p><em>图 1：左侧用 KL 散度匹配教师与学生的输出分布；右侧用真实 token 标签计算下一词预测的交叉熵。</em></p>
+<p>在论文对照中，QAD 和 QAT 都在学生前向中模拟低精度权重和激活，反向梯度保持较高精度；主要差别在于训练信号。学生学习的是教师给整个词表分配的概率，而非单个标签。因此，可以用一个蒸馏阶段对齐最终模型，无需逐阶段复刻 SFT、RL 和合并。这里的低精度是为了部署推理，QAD 本身并非用于加速训练的原生 NVFP4 训练。</p>
+<h1 id="实验证据一：以-SFT-为主的模型"><a href="#实验证据一：以-SFT-为主的模型" class="headerlink" title="实验证据一：以 SFT 为主的模型"></a>实验证据一：以 SFT 为主的模型</h1><h2 id="Llama-Nemotron-Super-V1（49B）"><a href="#Llama-Nemotron-Super-V1（49B）" class="headerlink" title="Llama Nemotron Super V1（49B）"></a>Llama Nemotron Super V1（49B）</h2><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>MATH500</th>
+<th>AIME25</th>
+<th>GPQA-Diamond</th>
+<th>IFEval</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16</td>
+<td>95.8</td>
+<td>46.0</td>
+<td>66.5</td>
+<td>87.5</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>91.4</td>
+<td>32.3</td>
+<td>62.1</td>
+<td>86.9</td>
+</tr>
+<tr>
+<td>NVFP4 QAT</td>
+<td>94.3</td>
+<td>41.5</td>
+<td>63.3</td>
+<td>87.2</td>
+</tr>
+<tr>
+<td>NVFP4 QAD</td>
+<td>94.6</td>
+<td><strong>45.6</strong></td>
+<td><strong>64.5</strong></td>
+<td><strong>87.8</strong></td>
+</tr>
+</tbody></table>
+<h2 id="Nemotron-Nano-9B-V2"><a href="#Nemotron-Nano-9B-V2" class="headerlink" title="Nemotron Nano 9B V2"></a>Nemotron Nano 9B V2</h2><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>MATH500</th>
+<th>AIME25</th>
+<th>GPQA-Diamond</th>
+<th>IFEval</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16</td>
+<td>97.8</td>
+<td>71.1</td>
+<td>64.0</td>
+<td>90.3</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>97.2</td>
+<td>69.8</td>
+<td>59.0</td>
+<td>89.8</td>
+</tr>
+<tr>
+<td>NVFP4 QAT</td>
+<td>97.2</td>
+<td>67.1</td>
+<td>56.9</td>
+<td>86.2</td>
+</tr>
+<tr>
+<td>NVFP4 QAD</td>
+<td>97.2</td>
+<td><strong>71.5</strong></td>
+<td><strong>62.7</strong></td>
+<td>89.3</td>
+</tr>
+</tbody></table>
+<p>Super V1 在 AIME25 上从 PTQ 的 32.3 回升到 45.6，距 BF16 只差 0.4 分。Nano V2 的 QAT 则在 GPQA-Diamond 上从 PTQ 的 59.0 降到 56.9；QAD 拉回到 62.7。不过，Nano V2 的 IFEval 仍以 PTQ 略高于 QAD，说明应按实际任务评估，而不是预期蒸馏能改善每个指标。</p>
+<h1 id="实验证据二：以-RL-为主的模型"><a href="#实验证据二：以-RL-为主的模型" class="headerlink" title="实验证据二：以 RL 为主的模型"></a>实验证据二：以 RL 为主的模型</h1><p>强化学习阶段通常由模型从 prompt 生成自己的回答。若手头只有冷启动 SFT 样本或用 BF16 模型从 RL prompt 生成的回答，直接用这些数据做下一词预测的 QAT，可能把模型往 SFT 数据分布拉回去。QAD 则用同一输入上的教师概率做监督。</p>
+<h2 id="Nemotron-3-Nano-30B-A3B（MoE-Mamba）"><a href="#Nemotron-3-Nano-30B-A3B（MoE-Mamba）" class="headerlink" title="Nemotron 3 Nano 30B-A3B（MoE + Mamba）"></a>Nemotron 3 Nano 30B-A3B（MoE + Mamba）</h2><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>AA-LCR</th>
+<th>AIME25</th>
+<th>GPQA-Diamond</th>
+<th>LCB-v5</th>
+<th>SciCode</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16</td>
+<td>35.9</td>
+<td>89.1</td>
+<td>73.0</td>
+<td>72.1</td>
+<td>33.0</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>31.3</td>
+<td>85.0</td>
+<td>71.6</td>
+<td>68.9</td>
+<td>30.5</td>
+</tr>
+<tr>
+<td>NVFP4 QAT</td>
+<td>24.8</td>
+<td>83.3</td>
+<td>66.0</td>
+<td>62.0</td>
+<td>25.8</td>
+</tr>
+<tr>
+<td>NVFP4 QAD</td>
+<td><strong>34.3</strong></td>
+<td><strong>87.9</strong></td>
+<td><strong>72.7</strong></td>
+<td>68.9</td>
+<td><strong>32.3</strong></td>
+</tr>
+</tbody></table>
+<h2 id="AceReason-Nemotron-1-1-7B"><a href="#AceReason-Nemotron-1-1-7B" class="headerlink" title="AceReason Nemotron 1.1 7B"></a>AceReason Nemotron 1.1 7B</h2><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>AIME24</th>
+<th>AIME25</th>
+<th>LCB-v6</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16</td>
+<td>73.0</td>
+<td>63.5</td>
+<td>54.3</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>69.4</td>
+<td>58.7</td>
+<td>52.0</td>
+</tr>
+<tr>
+<td>NVFP4 QAT</td>
+<td>62.1</td>
+<td>46.1</td>
+<td>45.9</td>
+</tr>
+<tr>
+<td>NVFP4 QAD</td>
+<td><strong>71.7</strong></td>
+<td><strong>62.0</strong></td>
+<td><strong>53.3</strong></td>
+</tr>
+</tbody></table>
+<p>在这两个模型上，报告中的 QAT 配置在每项指标上都落后于 PTQ。AceReason 的 AIME25 从 PTQ 的 58.7 降到 46.1，QAD 则恢复至 62.0，接近 BF16 的 63.5。Nemotron 3 Nano 的 QAD 也在多数指标上接近 BF16，但 LCB-v5 停留在 PTQ 的 68.9。QAD 绕开了 RL 训练流程，这些结果不能当作量化感知 RL 的验证。</p>
+<h1 id="实验证据三：对数据来源和领域覆盖的敏感度"><a href="#实验证据三：对数据来源和领域覆盖的敏感度" class="headerlink" title="实验证据三：对数据来源和领域覆盖的敏感度"></a>实验证据三：对数据来源和领域覆盖的敏感度</h1><h2 id="缺少一个领域，也能恢复部分能力"><a href="#缺少一个领域，也能恢复部分能力" class="headerlink" title="缺少一个领域，也能恢复部分能力"></a>缺少一个领域，也能恢复部分能力</h2><p>作者用 AceReason Nemotron 分别测试数学数据、代码数据与两者的组合：</p>
+<table>
+<thead>
+<tr>
+<th>QAD 训练数据</th>
+<th>AIME24</th>
+<th>AIME25</th>
+<th>LCB-v6</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16 基线</td>
+<td>73.0</td>
+<td>63.5</td>
+<td>54.3</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>69.4</td>
+<td>58.7</td>
+<td>52.0</td>
+</tr>
+<tr>
+<td>只用数学数据</td>
+<td>71.0</td>
+<td>61.7</td>
+<td>53.1</td>
+</tr>
+<tr>
+<td>只用代码数据</td>
+<td>71.0</td>
+<td>62.0</td>
+<td>53.3</td>
+</tr>
+<tr>
+<td>数学 + 代码</td>
+<td>71.7</td>
+<td>62.0</td>
+<td>53.3</td>
+</tr>
+</tbody></table>
+<p>只用代码数据，AIME25 仍达到与数学加代码相同的 62.0；AIME24 则差 0.7 分。这说明在该实验中，输入数据不必覆盖所有评测领域才能得到恢复收益。</p>
+<h2 id="不一定要原始训练数据"><a href="#不一定要原始训练数据" class="headerlink" title="不一定要原始训练数据"></a>不一定要原始训练数据</h2><table>
+<thead>
+<tr>
+<th>训练数据</th>
+<th>AIME24</th>
+<th>AIME25</th>
+<th>LCB-v6</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16 基线</td>
+<td>73.0</td>
+<td>63.5</td>
+<td>54.3</td>
+</tr>
+<tr>
+<td>NVFP4 PTQ</td>
+<td>69.4</td>
+<td>58.7</td>
+<td>52.0</td>
+</tr>
+<tr>
+<td>原始冷启动 SFT 数据</td>
+<td>71.7</td>
+<td>62.0</td>
+<td>53.3</td>
+</tr>
+<tr>
+<td>BF16 模型从 RL prompt 生成</td>
+<td>71.9</td>
+<td>61.3</td>
+<td>52.6</td>
+</tr>
+<tr>
+<td>同上，只保留答对的样本</td>
+<td>70.5</td>
+<td>61.6</td>
+<td>52.3</td>
+</tr>
+<tr>
+<td>仅从 BOS token 生成</td>
+<td>70.1</td>
+<td>60.9</td>
+<td>52.4</td>
+</tr>
+<tr>
+<td>完全随机 token</td>
+<td>68.6</td>
+<td>60.0</td>
+<td>51.7</td>
+</tr>
+</tbody></table>
+<p>只保留教师答对的样本并没有让结果一致变好。即使生成答案答错，输入序列仍能给学生提供匹配教师分布的机会。完全随机的 token 让结果大致维持在 PTQ 附近，但不能稳定恢复精度；要接近 BF16，原始 SFT 数据或教师从真实 prompt 生成的数据仍是更好的起点。</p>
+<h1 id="工程配方：数据量、学习率与其他设置"><a href="#工程配方：数据量、学习率与其他设置" class="headerlink" title="工程配方：数据量、学习率与其他设置"></a>工程配方：数据量、学习率与其他设置</h1><h2 id="收敛所需的-token-数"><a href="#收敛所需的-token-数" class="headerlink" title="收敛所需的 token 数"></a>收敛所需的 token 数</h2><table>
+<thead>
+<tr>
+<th>模型</th>
+<th>规模 &#x2F; 结构</th>
+<th>论文报告的 token 数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Llama Nemotron Super V1</td>
+<td>49B 稠密</td>
+<td>约 0.3B</td>
+</tr>
+<tr>
+<td>Nemotron Nano 12B v2 VL</td>
+<td>12B VLM</td>
+<td>约 0.5B</td>
+</tr>
+<tr>
+<td>AceReason Nemotron 1.1</td>
+<td>7B</td>
+<td>约 0.8B</td>
+</tr>
+<tr>
+<td>Nemotron 3 Nano</td>
+<td>30B-A3B，MoE + Mamba</td>
+<td>约 2.5B</td>
+</tr>
+<tr>
+<td>Nemotron Nano 9B V2</td>
+<td>9B，混合 Mamba</td>
+<td>约 6B</td>
+</tr>
+</tbody></table>
+<p>这些是论文中各模型的经验数据量，不随参数规模单调变化，也不能直接套用到新模型。</p>
+<h2 id="优先调学习率"><a href="#优先调学习率" class="headerlink" title="优先调学习率"></a>优先调学习率</h2><p>报告建议从 <code>1e-6</code> 到 <code>1e-5</code> 搜索。对于以 SFT 为主的模型，可从原学习率或更低开始：Nano 9B V2 选 <code>1e-6</code>，12B v2 VL 选 <code>2e-6</code>，后者比原 SFT 学习率低 10 倍。对于经过 RL 的模型，可以往区间上沿尝试：AceReason 用 <code>1e-5</code> 时，多项指标的表现更均衡。</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>学习率</th>
+<th>AIME24</th>
+<th>AIME25</th>
+<th>LCB</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>AceReason 7B（RL）</td>
+<td><code>1e-6</code></td>
+<td>70.8</td>
+<td>61.0</td>
+<td>52.6</td>
+</tr>
+<tr>
+<td>AceReason 7B（RL）</td>
+<td><code>5e-6</code></td>
+<td>71.0</td>
+<td>60.9</td>
+<td>53.2</td>
+</tr>
+<tr>
+<td>AceReason 7B（RL）</td>
+<td><strong><code>1e-5</code></strong></td>
+<td>71.7</td>
+<td>62.0</td>
+<td>53.3</td>
+</tr>
+<tr>
+<td>AceReason 7B（RL）</td>
+<td><code>1e-4</code></td>
+<td>72.4</td>
+<td>61.8</td>
+<td>53.0</td>
+</tr>
+<tr>
+<td>Nano 9B V2（SFT）</td>
+<td><strong><code>1e-6</code></strong></td>
+<td>80.4</td>
+<td>71.5</td>
+<td>67.8</td>
+</tr>
+<tr>
+<td>Nano 9B V2（SFT）</td>
+<td><code>5e-6</code></td>
+<td>80.0</td>
+<td>71.0</td>
+<td>66.8</td>
+</tr>
+<tr>
+<td>Nano 9B V2（SFT）</td>
+<td><code>1e-5</code></td>
+<td>80.8</td>
+<td>69.4</td>
+<td>67.4</td>
+</tr>
+<tr>
+<td>Nano 9B V2（SFT）</td>
+<td><code>1e-4</code></td>
+<td>78.8</td>
+<td>65.2</td>
+<td>64.0</td>
+</tr>
+</tbody></table>
+<p>例如，AceReason 的 <code>1e-4</code> 在 AIME24 上最高，但另外两项回落。选择学习率和 checkpoint 时，应综合多项任务指标。</p>
+<h2 id="其他默认设置"><a href="#其他默认设置" class="headerlink" title="其他默认设置"></a>其他默认设置</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>建议与依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>损失函数</td>
+<td>优先用概率分布的 KL 散度。论文在相同条件下对比了 logits MSE，KL 在 GPQA-Diamond、AIME 和 LiveCodeBench 上更好。</td>
+</tr>
+<tr>
+<td>温度</td>
+<td>教师和学生都用 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">T=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>，直接匹配原模型的输出分布。</td>
+</tr>
+<tr>
+<td>教师</td>
+<td>用量化前的原模型。Nano 9B V2 换成 12B 教师后，AIME25 为 69.8，低于用自身 BF16 教师时的 71.5。</td>
+</tr>
+<tr>
+<td>量化范围</td>
+<td>先确定敏感层是否保留 BF16。报告中的混合 Mamba 模型会保留注意力层和首尾各两层；Nemotron 3 Nano 保留六个自注意力层及其前面的 Mamba-2 层，KV cache 使用 FP8。</td>
+</tr>
+<tr>
+<td>Checkpoint</td>
+<td>从验证损失最低的 10 个 checkpoint 中，挑选下游评测平均分最高的一个。</td>
+</tr>
+</tbody></table>
+<h1 id="适用边界与落地顺序"><a href="#适用边界与落地顺序" class="headerlink" title="适用边界与落地顺序"></a>适用边界与落地顺序</h1><ul>
+<li><strong>单阶段 SFT 的收益可能有限。</strong> Nemotron Nano 12B v2 VL 上，QAT 与 QAD 的 DocVQA 分别为 93.7 和 93.9，OCRBench 分别为 848 和 858。当 PTQ 本身掉点就小，应权衡加载教师模型的训练成本。</li>
+<li><strong>RL 结果针对报告中的训练配置。</strong> 论文使用冷启动 SFT 或教师生成数据做蒸馏，没有对原 RL 流程做量化感知训练。</li>
+<li><strong>学习率仍需逐模型验证。</strong> 报告中的 SFT 和 RL 示例最优学习率相差约 10 倍；缺少原始训练配置时，应按自己的验证集试验。</li>
+<li><strong>跨模型家族的结论仍需验证。</strong> 报告中的五个模型都来自 NVIDIA 的 Nemotron 系列，不能直接把恢复幅度外推到其他模型、任务或量化配方。</li>
+</ul>
+<p>落地时，先做一条可靠的 PTQ 基线，确认量化范围和敏感层设置。若模型仍明显掉点，特别是经历过 RL 或多阶段后训练的模型，可优先试 QAD：使用原 BF16 模型当教师，优先使用冷启动 SFT 数据，拿不到时用教师从适合部署场景的 prompt 生成数据。最后同时比较任务分数与对 BF16 的 KL 散度，分别看任务能力有没有恢复、输出分布有没有偏移。</p>
+<p>报告同时发布了 Nemotron 3 Nano 30B-A3B、Nemotron Nano 9B V2、Nemotron Nano 12B v2 VL 和 Llama 3.1 Nemotron Nano VL 8B 等推理优化权重。训练示例可在 NVIDIA Model-Optimizer 仓库中查找 <code>llm_qad</code>、<code>nemo_run/qat</code> 和 <code>llm_qat</code>。</p>
+<h1 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h1><ul>
+<li><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2601.20088">论文主页（arXiv:2601.20088）</a> · <a target="_blank" rel="noopener" href="https://arxiv.org/html/2601.20088v3">v3 HTML</a> · <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2601.20088v3">v3 PDF</a></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/NVIDIA/Model-Optimizer">NVIDIA Model-Optimizer：QAD 训练代码</a></li>
+<li><a target="_blank" rel="noopener" href="https://huggingface.co/collections/nvidia/inference-optimized-checkpoints-with-model-optimizer">NVIDIA 推理优化 checkpoint 合集</a></li>
+</ul>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96/" class="category-chain-item">模型量化</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96%E8%AE%BA%E6%96%87/" class="print-no-link">#量化论文</a>
+      
+        <a href="/tags/NVFP4/" class="print-no-link">#NVFP4</a>
+      
+        <a href="/tags/%E7%9F%A5%E8%AF%86%E8%92%B8%E9%A6%8F/" class="print-no-link">#知识蒸馏</a>
+      
+        <a href="/tags/QAD/" class="print-no-link">#QAD</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>QAD：用蒸馏把 NVFP4 掉的精度追回来</div>
+      <div>https://jilei-hou.github.io/2026/12/08/QAD/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>Jilei Hou</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月8日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/13/%E6%A8%A1%E5%9E%8B%E9%87%8F%E5%8C%96%E7%AE%97%E6%B3%95%E6%B1%87%E6%80%BB/" title="模型量化算法汇总">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">模型量化算法汇总</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/06/LSQ%E4%B8%8ELSQPlus/" title="LSQ 到 LSQ+：QAT 的延续与扩展">
+                        <span class="hidden-mobile">LSQ 到 LSQ+：QAT 的延续与扩展</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
